@@ -1,0 +1,47 @@
+"""Optional error reporting and distributed traces without request content."""
+
+from fastapi import FastAPI
+
+from app.core.config import settings
+from app.core.db import engine
+
+
+def _scrub_event(event, hint):
+    request = event.get("request")
+    if request:
+        request.pop("data", None)
+        request.pop("headers", None)
+        request.pop("cookies", None)
+        request.pop("query_string", None)
+    return event
+
+
+def configure_observability(app: FastAPI) -> None:
+    if settings.sentry_dsn:
+        import sentry_sdk
+
+        sentry_sdk.init(
+            dsn=settings.sentry_dsn,
+            environment=settings.environment,
+            send_default_pii=False,
+            max_request_body_size="never",
+            traces_sample_rate=0.0,
+            before_send=_scrub_event,
+        )
+
+    if settings.otel_exporter_otlp_endpoint:
+        from opentelemetry import trace
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+        from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+        from opentelemetry.sdk.resources import Resource
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+        provider = TracerProvider(resource=Resource.create({"service.name": "genai-stack-api"}))
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
+            endpoint=settings.otel_exporter_otlp_endpoint.rstrip("/") + "/v1/traces"
+        )))
+        trace.set_tracer_provider(provider)
+        FastAPIInstrumentor.instrument_app(app)
+        SQLAlchemyInstrumentor().instrument(engine=engine)

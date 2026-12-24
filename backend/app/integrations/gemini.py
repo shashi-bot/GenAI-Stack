@@ -1,0 +1,48 @@
+"""Server-owned Gemini model adapter."""
+
+from google import genai
+from google.genai import types
+
+from app.core.config import settings
+
+
+class ModelUnavailable(RuntimeError):
+    pass
+
+
+class GeminiProvider:
+    def __init__(self, api_key: str | None = None):
+        self.api_key = api_key or settings.gemini_api_key
+
+    async def generate_response(self, system_prompt: str, user_prompt: str, temperature: float = 0.7) -> str:
+        if not self.api_key:
+            raise ModelUnavailable("GEMINI_API_KEY is not configured on the backend")
+        client = genai.Client(api_key=self.api_key)
+        try:
+            response = await client.aio.models.generate_content(
+                model=settings.gemini_model,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=temperature,
+                ),
+            )
+            if not response.text:
+                raise ModelUnavailable("Gemini returned no text")
+            return response.text
+        finally:
+            await client.aio.aclose()
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if not self.api_key:
+            raise ModelUnavailable("GEMINI_API_KEY is not configured on the backend")
+        client = genai.Client(api_key=self.api_key)
+        try:
+            response = await client.aio.models.embed_content(
+                model=settings.gemini_embedding_model,
+                contents=texts,
+                config=types.EmbedContentConfig(output_dimensionality=768),
+            )
+            return [embedding.values for embedding in response.embeddings]
+        finally:
+            await client.aio.aclose()

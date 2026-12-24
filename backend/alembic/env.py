@@ -8,8 +8,13 @@ import sys
 # Add the parent directory to the path so we can import our models
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
-from models import Base
-from config import settings
+from app.core.db import Base
+from app.core.config import settings
+from app.modules.auth import models as auth_models  # noqa: F401
+from app.modules.documents import models as document_models  # noqa: F401
+from app.modules.retrieval import models as retrieval_models  # noqa: F401
+from app.modules.workflows import models as workflow_models  # noqa: F401
+from app.modules.chat import models as chat_models  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
