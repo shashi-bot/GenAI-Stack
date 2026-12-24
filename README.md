@@ -14,7 +14,9 @@ Index worker ── claims queued documents in PostgreSQL ── extracts, chunk
 
 The API uses a short-lived access token and a revocable refresh session in an HttpOnly cookie. Each document, chat, and retrieval query is scoped to its owner. Alembic creates the schema, including pgvector, when the API container starts. The index worker runs separately from API replicas and records `pending`, `processing`, `ready`, or `failed` status for each document.
 
-The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. The API and worker use the AWS SDK credential chain; deploy them with a workload role that can put, get, and delete only the required objects. No cloud resources have been provisioned by this repository.
+The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size, content type, and SHA-256, copies the accepted object to a private final key, and only then queues indexing. The index worker removes abandoned upload reservations after one hour. No cloud resources have been provisioned by this repository.
+
+The API and worker use the AWS SDK credential chain. Their workload role needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on this bucket's object prefix. The bucket must allow browser `POST` from the frontend origin, with the signed form headers (`Content-Type`, `x-amz-*`) in its CORS rules; keep public access blocked. Add a lifecycle rule to remove orphaned objects under the `staging/` prefix after expiry, since a signed form can still be submitted until its five-minute deadline even if the user closes the page. The application does not create or configure the bucket, role, CORS, or lifecycle rule.
 
 ## Local setup with Docker
 

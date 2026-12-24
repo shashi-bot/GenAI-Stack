@@ -13,8 +13,8 @@ class DocumentService:
     def __init__(self, repository: DocumentRepository):
         self.repository = repository
 
-    def create_document(self, document_data: dict, owner_id: int) -> Document:
-        return self.repository.save(Document(**document_data, owner_id=owner_id, status="pending", attempts=0))
+    def create_document(self, document_data: dict, owner_id: int, status: str = "pending") -> Document:
+        return self.repository.save(Document(**document_data, owner_id=owner_id, status=status, attempts=0))
 
     def get_document(self, document_id: int, owner_id: int) -> Document | None:
         return self.repository.get(document_id, owner_id)

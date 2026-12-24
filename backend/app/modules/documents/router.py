@@ -9,36 +9,64 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import get_db
-from app.integrations.storage import get_storage
+from app.integrations.storage import S3Storage, get_storage
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.documents.repository import DocumentRepository
-from app.modules.documents.schemas import DocumentResponse
+from app.modules.documents.schemas import DocumentResponse, UploadInitiate, UploadInstructions
 from app.modules.documents.service import DocumentService
+from app.modules.documents.upload_service import UploadRejected, UploadService, validate_upload
 
 router = APIRouter()
-ALLOWED_TYPES = {
-    "application/pdf": ".pdf",
-    "text/plain": ".txt",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-}
-
-
 def _service(db: Session) -> DocumentService:
     return DocumentService(DocumentRepository(db))
+
+
+def _s3_storage() -> S3Storage:
+    storage = get_storage()
+    if not isinstance(storage, S3Storage):
+        raise HTTPException(409, "Direct upload requires S3 storage")
+    return storage
+
+
+@router.get("/upload-method")
+def upload_method(user: User = Depends(get_current_user)):
+    return {"method": "direct-s3" if settings.storage_backend == "s3" else "api"}
+
+
+@router.post("/uploads/initiate", response_model=UploadInstructions, status_code=201)
+def initiate_upload(payload: UploadInitiate, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)):
+    try:
+        document, instructions = UploadService(db, _s3_storage()).initiate(user.id, payload)
+    except UploadRejected as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return UploadInstructions(document=document, upload_url=instructions["url"],
+                              fields=instructions["fields"])
+
+
+@router.post("/uploads/{document_id}/complete", response_model=DocumentResponse)
+def complete_upload(document_id: int, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)):
+    try:
+        return UploadService(db, _s3_storage()).complete(user.id, document_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except UploadRejected as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=201)
 async def upload_document(file: UploadFile = File(...), db: Session = Depends(get_db),
                           user: User = Depends(get_current_user)):
-    suffix = ALLOWED_TYPES.get(file.content_type or "")
-    if not suffix or Path(file.filename or "").suffix.lower() != suffix:
-        raise HTTPException(400, "Unsupported document type")
+    if settings.storage_backend == "s3":
+        raise HTTPException(409, "Use signed S3 upload for this deployment")
     content = await file.read(settings.max_file_size + 1)
-    if len(content) > settings.max_file_size:
-        raise HTTPException(413, "File size too large")
-    if not content:
-        raise HTTPException(400, "Document is empty")
+    try:
+        name = validate_upload(file.filename or "", file.content_type or "", len(content))
+    except UploadRejected as exc:
+        raise HTTPException(400, str(exc)) from exc
+    suffix = Path(name).suffix.lower()
     key = f"{user.id}/{uuid.uuid4()}{suffix}"
     storage = get_storage()
     stored = False
@@ -46,7 +74,7 @@ async def upload_document(file: UploadFile = File(...), db: Session = Depends(ge
         storage.put(key, content, file.content_type)
         stored = True
         return _service(db).create_document({
-            "original_filename": Path(file.filename).name[:255],
+            "original_filename": name,
             "storage_key": key,
             "file_size": len(content),
             "content_type": file.content_type,

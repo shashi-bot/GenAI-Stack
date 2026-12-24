@@ -59,6 +59,28 @@ class S3Storage:
             ExtraArgs={"ContentType": content_type, "ServerSideEncryption": "AES256"},
         )
 
+    def presign_upload(self, key: str, content_type: str, max_size: int) -> dict:
+        return self.client.generate_presigned_post(
+            Bucket=self.bucket,
+            Key=key,
+            Fields={"Content-Type": content_type, "x-amz-server-side-encryption": "AES256"},
+            Conditions=[{"Content-Type": content_type},
+                        {"x-amz-server-side-encryption": "AES256"},
+                        ["content-length-range", 1, max_size + 4096]],
+            ExpiresIn=300,
+        )
+
+    def head(self, key: str) -> dict:
+        return self.client.head_object(Bucket=self.bucket, Key=key)
+
+    def copy_verified(self, source_key: str, target_key: str, etag: str) -> None:
+        self.client.copy_object(
+            Bucket=self.bucket, Key=target_key,
+            CopySource={"Bucket": self.bucket, "Key": source_key},
+            CopySourceIfMatch=etag,
+            ServerSideEncryption="AES256",
+        )
+
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 

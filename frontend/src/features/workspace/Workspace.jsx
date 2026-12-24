@@ -10,8 +10,11 @@ import {
 } from "lucide-react";
 import api from "../../lib/api";
 import { useAuth } from "../auth/useAuth";
+import { uploadDocument } from "./uploadDocument";
 
 function documentStatus(document) {
+  if (document.status === "uploading")
+    return document.error_code ? "Upload rejected" : "Upload incomplete";
   if (document.status === "ready") return "Ready";
   if (document.status === "failed")
     return `Failed${document.error_code ? `: ${document.error_code}` : ""}`;
@@ -119,22 +122,27 @@ export default function Workspace() {
 
   const upload = async (event) => {
     const files = Array.from(event.target.files || []);
+    if (!files.length) return;
     setUploading(true);
     setError("");
-    for (const file of files) {
-      try {
-        const form = new FormData();
-        form.append("file", file);
-        await api.post("/api/documents/upload", form);
-      } catch (failure) {
-        setError(
-          failure.response?.data?.detail || `Could not upload ${file.name}.`,
-        );
+    try {
+      const { method } = await api.get("/api/documents/upload-method");
+      for (const file of files) {
+        try {
+          await uploadDocument(file, method);
+        } catch (failure) {
+          setError(
+            failure.response?.data?.detail || failure.message || `Could not upload ${file.name}.`,
+          );
+        }
       }
+      await loadDocuments();
+    } catch {
+      setError("Could not prepare document upload.");
+    } finally {
+      if (fileInput.current) fileInput.current.value = "";
+      setUploading(false);
     }
-    if (fileInput.current) fileInput.current.value = "";
-    await loadDocuments();
-    setUploading(false);
   };
 
   const retryDocument = async (document) => {
