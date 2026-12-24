@@ -12,7 +12,6 @@ class User(Base):
     full_name = Column(String)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    workflows = relationship("Workflow", back_populates="owner")
     chat_sessions = relationship("ChatSession", back_populates="owner")
     documents = relationship("Document", back_populates="owner")
     sessions = relationship("UserSession", back_populates="user", cascade="all, delete-orphan")

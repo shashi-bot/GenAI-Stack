@@ -2,6 +2,7 @@
 
 from google import genai
 from google.genai import types
+from dataclasses import dataclass
 
 from app.core.config import settings
 
@@ -10,11 +11,18 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
+@dataclass(frozen=True)
+class GenerationResult:
+    text: str
+    input_tokens: int | None
+    output_tokens: int | None
+
+
 class GeminiProvider:
     def __init__(self, api_key: str | None = None):
         self.api_key = api_key or settings.gemini_api_key
 
-    async def generate_response(self, system_prompt: str, user_prompt: str, temperature: float = 0.7) -> str:
+    async def generate_response(self, system_prompt: str, user_prompt: str, temperature: float = 0.7) -> GenerationResult:
         if not self.api_key:
             raise ModelUnavailable("GEMINI_API_KEY is not configured on the backend")
         client = genai.Client(api_key=self.api_key)
@@ -29,7 +37,12 @@ class GeminiProvider:
             )
             if not response.text:
                 raise ModelUnavailable("Gemini returned no text")
-            return response.text
+            usage = response.usage_metadata
+            return GenerationResult(
+                text=response.text,
+                input_tokens=getattr(usage, "prompt_token_count", None),
+                output_tokens=getattr(usage, "candidates_token_count", None),
+            )
         finally:
             await client.aio.aclose()
 

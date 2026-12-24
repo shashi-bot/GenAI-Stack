@@ -1,23 +1,22 @@
-"""Owner scoped upload and document endpoints."""
+"""Owner-scoped document library endpoints."""
 
-import logging
+import hashlib
 from pathlib import Path
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import get_db
+from app.integrations.storage import get_storage
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.documents.repository import DocumentRepository
-from app.modules.documents.schemas import DocumentResponse, DocumentWithText
+from app.modules.documents.schemas import DocumentResponse
 from app.modules.documents.service import DocumentService
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 ALLOWED_TYPES = {
     "application/pdf": ".pdf",
     "text/plain": ".txt",
@@ -30,74 +29,62 @@ def _service(db: Session) -> DocumentService:
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=201)
-async def upload_document(
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
+async def upload_document(file: UploadFile = File(...), db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
     suffix = ALLOWED_TYPES.get(file.content_type or "")
     if not suffix or Path(file.filename or "").suffix.lower() != suffix:
         raise HTTPException(400, "Unsupported document type")
     content = await file.read(settings.max_file_size + 1)
     if len(content) > settings.max_file_size:
         raise HTTPException(413, "File size too large")
-    upload_dir = Path(settings.upload_directory)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    path = upload_dir / f"{uuid.uuid4()}{suffix}"
+    if not content:
+        raise HTTPException(400, "Document is empty")
+    key = f"{user.id}/{uuid.uuid4()}{suffix}"
+    storage = get_storage()
+    stored = False
     try:
-        path.write_bytes(content)
-        service = _service(db)
-        document = service.create_document(
-            {
-                "filename": path.name,
-                "original_filename": Path(file.filename).name,
-                "file_path": str(path),
-                "file_size": len(content),
-                "content_type": file.content_type,
-            },
-            current_user.id,
-        )
+        storage.put(key, content, file.content_type)
+        stored = True
+        return _service(db).create_document({
+            "original_filename": Path(file.filename).name[:255],
+            "storage_key": key,
+            "file_size": len(content),
+            "content_type": file.content_type,
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }, user.id)
     except Exception:
-        path.unlink(missing_ok=True)
+        if stored:
+            storage.delete(key)
         raise
-    try:
-        extracted = await run_in_threadpool(service.extract_text, str(path), file.content_type)
-        service.update_extracted_text(document.id, current_user.id, extracted)
-    except Exception:
-        logger.exception("document_extraction_failed", extra={"request_id": str(document.id)})
-    return document
 
 
 @router.get("/", response_model=list[DocumentResponse])
-def list_documents(skip: int = 0, limit: int = 100, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return _service(db).get_documents(current_user.id, skip, min(limit, 100))
+def list_documents(skip: int = 0, limit: int = 100, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    return _service(db).get_documents(user.id, skip, limit)
 
 
-@router.get("/{document_id}", response_model=DocumentWithText)
-def get_document(document_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    document = _service(db).get_document(document_id, current_user.id)
+@router.get("/{document_id}", response_model=DocumentResponse)
+def get_document(document_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    document = _service(db).get_document(document_id, user.id)
     if not document:
         raise HTTPException(404, "Document not found")
     return document
 
 
-@router.delete("/{document_id}")
-def delete_document(document_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    service = _service(db)
-    document = service.get_document(document_id, current_user.id)
+@router.post("/{document_id}/retry", response_model=DocumentResponse)
+def retry_document(document_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    document = _service(db).retry(document_id, user.id)
     if not document:
         raise HTTPException(404, "Document not found")
-    service.delete_document(document_id, current_user.id)
-    Path(document.file_path).unlink(missing_ok=True)
-    return {"message": "Document deleted"}
+    return document
 
 
-@router.put("/{document_id}/reprocess")
-async def reprocess_document(document_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+@router.delete("/{document_id}", status_code=204)
+def delete_document(document_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     service = _service(db)
-    document = service.get_document(document_id, current_user.id)
+    document = service.get_document(document_id, user.id)
     if not document:
         raise HTTPException(404, "Document not found")
-    extracted = await run_in_threadpool(service.extract_text, document.file_path, document.content_type)
-    service.update_extracted_text(document.id, current_user.id, extracted)
-    return {"document_id": document.id, "text_length": len(extracted)}
+    service.delete_document(document_id, user.id)
+    get_storage().delete(document.storage_key)

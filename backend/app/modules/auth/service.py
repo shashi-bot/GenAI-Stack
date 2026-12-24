@@ -49,16 +49,16 @@ class AuthService:
         if not user or not verify_password(password, user.password_hash):
             raise InvalidCredentials("Invalid credentials")
         refresh_token = secrets.token_urlsafe(48)
-        session = self.repository.save_session(
-            UserSession(
-                id=str(uuid.uuid4()),
-                user_id=user.id,
-                refresh_token_hash=_hash_token(refresh_token),
-                is_active=True,
-                expires_at=datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days),
-            )
+        session = UserSession(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            refresh_token_hash=_hash_token(refresh_token),
+            is_active=True,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days),
         )
-        return create_access_token(user.id, session.id), refresh_token
+        access_token = create_access_token(user.id, session.id)
+        self.repository.save_session(session)
+        return access_token, refresh_token
 
     def refresh(self, refresh_token: str | None) -> tuple[str, str]:
         if not refresh_token:
@@ -68,8 +68,9 @@ class AuthService:
             raise InvalidSession("Invalid or expired session")
         new_refresh_token = secrets.token_urlsafe(48)
         session.refresh_token_hash = _hash_token(new_refresh_token)
+        access_token = create_access_token(session.user_id, session.id)
         self.repository.save_session(session)
-        return create_access_token(session.user_id, session.id), new_refresh_token
+        return access_token, new_refresh_token
 
     def logout(self, refresh_token: str | None) -> None:
         if not refresh_token:

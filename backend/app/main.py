@@ -4,17 +4,19 @@ import logging
 import time
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.db import get_db
 from app.core.logging import configure_logging
 from app.core.observability import configure_observability
 from app.modules.auth.router import router as auth_router
 from app.modules.chat.router import router as chat_router
 from app.modules.documents.router import router as document_router
 from app.modules.retrieval.router import router as retrieval_router
-from app.modules.workflows.router import router as workflow_router
 
 configure_logging(settings.log_level)
 logger = logging.getLogger(__name__)
@@ -31,8 +33,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(document_router, prefix="/api/documents", tags=["documents"])
-app.include_router(retrieval_router, prefix="/api/embeddings", tags=["embeddings"])
-app.include_router(workflow_router, prefix="/api/workflows", tags=["workflows"])
+app.include_router(retrieval_router, prefix="/api/retrieval", tags=["retrieval"])
 app.include_router(chat_router, prefix="/api/chat", tags=["chat"])
 
 
@@ -59,6 +60,12 @@ async def request_log(request: Request, call_next):
 @app.get("/health")
 def health():
     return {"status": "healthy"}
+
+
+@app.get("/ready")
+def ready(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "ready"}
 
 
 @app.get("/api")

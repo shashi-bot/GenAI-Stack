@@ -1,26 +1,18 @@
-from pydantic import BaseModel, Field, validator
-from typing import List, Dict, Any, Optional
 from datetime import datetime
 
+from pydantic import BaseModel, ConfigDict
 
-class DocumentBase(BaseModel):
-    filename: str
-    original_filename: str
 
-class DocumentCreate(DocumentBase):
-    file_path: str
-    file_size: int
-    content_type: str
-    extracted_text: Optional[str] = None
+class DocumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
-class DocumentResponse(DocumentBase):
     id: int
+    original_filename: str
     file_size: int
     content_type: str
+    status: str
+    error_code: str | None = None
+    page_count: int | None = None
+    attempts: int
     created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-class DocumentWithText(DocumentResponse):
-    extracted_text: Optional[str] = None
+    indexed_at: datetime | None = None

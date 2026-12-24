@@ -9,7 +9,6 @@ from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.chat import models as chat_models  # noqa: F401
 from app.modules.documents import models as document_models  # noqa: F401
 from app.modules.retrieval import models as retrieval_models  # noqa: F401
-from app.modules.workflows import models as workflow_models  # noqa: F401
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_DB: workflow_db
+      POSTGRES_DB: genai_stack
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
@@ -10,7 +10,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d workflow_db"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d genai_stack"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -18,19 +18,28 @@ services:
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/workflow_db
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/genai_stack
       CORS_ORIGINS_RAW: http://localhost:5173,http://localhost:3000
       UPLOAD_DIRECTORY: /app/uploads
-      CHROMA_PERSIST_DIRECTORY: /app/chroma_db
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ap-south-1
       SECRET_KEY: ${SECRET_KEY:-local-development-only-change-me}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - uploads_data:/app/uploads
-      - chroma_data:/app/chroma_db
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 
   frontend:
     build:
@@ -42,7 +51,26 @@ services:
     depends_on:
       - backend
 
+  indexer:
+    build: ./backend
+    command: python -m app.workers.indexer
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/genai_stack
+      UPLOAD_DIRECTORY: /app/uploads
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ap-south-1
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   uploads_data:
-  chroma_data:

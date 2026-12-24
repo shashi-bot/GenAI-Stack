@@ -1,5 +1,5 @@
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.modules.chat.models import ChatMessage, ChatSession
 
@@ -9,20 +9,18 @@ class ChatRepository:
         self.db = db
 
     def get_session(self, session_id: int, owner_id: int) -> ChatSession | None:
-        return self.db.scalar(select(ChatSession).where(
+        return self.db.scalar(select(ChatSession).options(selectinload(ChatSession.documents)).where(
             ChatSession.id == session_id, ChatSession.owner_id == owner_id
         ))
 
-    def list_sessions(self, owner_id: int, workflow_id: int | None, skip: int, limit: int) -> list[ChatSession]:
-        query = select(ChatSession).where(ChatSession.owner_id == owner_id)
-        if workflow_id is not None:
-            query = query.where(ChatSession.workflow_id == workflow_id)
-        return list(self.db.scalars(query.order_by(ChatSession.id.desc()).offset(skip).limit(limit)))
+    def list_sessions(self, owner_id: int, skip: int = 0, limit: int = 100) -> list[ChatSession]:
+        return list(self.db.scalars(select(ChatSession).options(selectinload(ChatSession.documents)).where(
+            ChatSession.owner_id == owner_id
+        ).order_by(ChatSession.id.desc()).offset(max(skip, 0)).limit(min(max(limit, 1), 100))))
 
-    def list_messages(self, session_id: int, skip: int, limit: int) -> list[ChatMessage]:
-        return list(self.db.scalars(select(ChatMessage).where(
-            ChatMessage.session_id == session_id
-        ).order_by(ChatMessage.id).offset(skip).limit(limit)))
+    def list_messages(self, session_id: int, limit: int = 100) -> list[ChatMessage]:
+        return list(self.db.scalars(select(ChatMessage).where(ChatMessage.session_id == session_id)
+                                    .order_by(ChatMessage.id).limit(min(max(limit, 1), 200))))
 
     def save(self, item):
         self.db.add(item)

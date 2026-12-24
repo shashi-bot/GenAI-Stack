@@ -10,11 +10,11 @@ The current resume already demonstrates workflow orchestration in the Toflow rol
 
 ## Product behavior
 
-1. A signed-in user uploads PDF, DOCX, or TXT files to a private document library. The API stores metadata, an owner ID, and the original file in durable object storage. Upload is independent of chat.
-2. An ingestion job extracts text, records a document version, chunks the text, creates embeddings once for that version, and writes chunks/vectors to PostgreSQL with pgvector. The UI shows queued, processing, ready, and failed states with a retry action.
-3. A user creates a chat, chooses one or more documents (or a reusable collection), and can change that selection later. A question only searches the chosen documents owned by that user.
-4. The API retrieves relevant chunks, optionally reranks, builds a grounded prompt with source IDs, and returns an answer with citations. It says when evidence is insufficient. It records token use, latency, model and retrieval versions, errors, and feedback without logging sensitive document or prompt content.
-5. A developer evaluation set contains answerable, unanswerable, multi-document, and tenant-isolation cases. A repeatable command compares retrieval and answer quality across configurations.
+1. A signed-in user uploads PDF, DOCX, or TXT files to a private document library. The API stores metadata and an owner ID. Local development uses a shared volume, and an optional S3 adapter supports separate hosts when a private bucket and workload role are configured. Upload is independent of chat.
+2. An ingestion job extracts text, records a chunking version, creates embeddings once, and writes chunks/vectors to PostgreSQL with pgvector. The UI shows queued, processing, ready, and failed states with a retry action. Document versioning remains planned.
+3. A user creates a chat, chooses one or more documents, and can change that selection later. A question only searches the chosen documents owned by that user. Reusable collections remain planned.
+4. The API retrieves relevant chunks, builds a grounded prompt with source IDs, and returns an answer with verified source IDs. It abstains when no chunks or no valid source IDs are available. Model token counts are stored when the provider supplies them. Reranking, confidence calibration, cost accounting, and feedback remain planned.
+5. A developer evaluation set will contain answerable, unanswerable, multi-document, and tenant-isolation cases. The current two-case fixture is only a retrieval smoke example; a reviewed benchmark and answer-quality rubric remain to be built.
 
 ## Target modules
 
@@ -28,25 +28,25 @@ backend/app/modules/
   evaluation/    # datasets, runs, metrics and reports
 backend/app/integrations/
   gemini.py      # server-owned model and embedding access
-  storage.py     # local development and private object storage adapter
+  storage.py     # local and private S3 storage adapter
 frontend/src/
-  app/           # routes, auth provider, API client
-  features/documents/
-  features/chat/
-  features/evaluation/  # developer-facing report, if useful
+  App.jsx        # protected routes
+  features/auth/ # auth provider and sign-in
+  features/workspace/ # document library and chat screen
+  lib/           # API client and optional telemetry
 ```
 
 ## Phases and exit checks
 
 | Phase | State | Exit check |
 | --- | --- | --- |
-| 1. Backend foundation | In progress | One initial Alembic migration, auth/session tests, owner-scoped data access, separate API container |
-| 2. Replace builder domain | Planned | No workflow tables/routes/UI; chats select owned documents; old builder code removed |
-| 3. Durable ingestion | Planned | Upload, extraction, status/retry, chunking version, idempotent indexing; file and vectors survive restart |
-| 4. Retrieval and grounded answers | Planned | Owner/document filters, sources linked to chunks, abstention on missing evidence, deterministic failure behavior |
-| 5. Evaluation | Planned | Versioned dataset and repeatable scripts; retrieval Recall@k/MRR, citation precision, answer correctness/faithfulness with reviewed labels |
-| 6. Performance and operations | Planned | p50/p95 latency, token cost, structured logs, Sentry errors, OpenTelemetry traces, rate and size limits, service tests |
-| 7. Frontend and deployment | Planned | Document library and chat UI, protected routes, independent builds, safe AWS deployment estimate before provisioning |
+| 1. Backend foundation | In progress | Initial Alembic SQL, clean dependency install, Argon2 auth/session tests pass; live PostgreSQL migration still needs verification |
+| 2. Replace builder domain | Complete in code | No workflow tables/routes/UI; chats select owned documents; old builder code removed |
+| 3. Durable ingestion | In progress | Local/S3 adapters, database-backed queue, status/retry and chunking version implemented; live S3 and document versioning pending |
+| 4. Retrieval and grounded answers | In progress | Owner/document filters and source IDs tested; retrieval quality and abstention calibration pending |
+| 5. Evaluation | In progress | Recall@k/MRR runner and two-case fixture exist; reviewed benchmark and answer-quality evaluation pending |
+| 6. Performance and operations | In progress | Structured logs and optional Sentry/OTLP wired; usage/cost, rate limits and load results pending |
+| 7. Frontend and deployment | In progress | New document/chat UI builds and lints; live end-to-end and cloud deployment pending |
 | 8. Resume evidence | Planned | Measured baseline and improvement report with dataset size, method, tradeoffs, and reproducible commands |
 
 ## Measurement rules
@@ -58,6 +58,8 @@ frontend/src/
 
 ## Immediate changes
 
-- Finish the current backend refactor only where it serves the new domain. Remove workflow models, services, migrations, routes, and related frontend builder components in the replacement phase.
+- Verify Alembic migration and full upload → worker → pgvector → chat path against a disposable live PostgreSQL/pgvector database.
+- Verify the S3 adapter against a private bucket only after the AWS Free plan guardrail and a deployment estimate; no cloud resources were created during this refactor. Add document versioning and a larger labeled benchmark before reporting any quality score.
 - Keep the first database migration as a new baseline because the user confirmed no existing PostgreSQL database or Chroma data needs migration. Local Chroma data and local uploads were removed on 2026-12-24 at the user's request.
 - Use a server-held Gemini key for the initial learning environment. Do not require a provider key in the browser. Host PostgreSQL/pgvector and private file storage separately from API replicas.
+- Local Docker is optional for code and unit tests. A real PostgreSQL/pgvector instance is required to verify migrations, vector queries, and the full upload-to-answer flow. No live stack or AWS resources were started for these checks.

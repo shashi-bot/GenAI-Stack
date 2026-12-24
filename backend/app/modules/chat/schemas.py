@@ -1,41 +1,50 @@
-from pydantic import BaseModel, Field, validator
-from typing import List, Dict, Any, Optional
 from datetime import datetime
 
+from pydantic import BaseModel, ConfigDict, Field
 
-class ChatSessionCreate(BaseModel):
-    workflow_id: int
-    session_name: Optional[str] = None
+
+class ChatCreate(BaseModel):
+    title: str = Field(default="New chat", min_length=1, max_length=200)
+    document_ids: list[int] = Field(min_length=1)
+
+
+class ChatDocumentsUpdate(BaseModel):
+    document_ids: list[int] = Field(min_length=1)
+
 
 class ChatSessionResponse(BaseModel):
     id: int
-    workflow_id: int
-    session_name: Optional[str] = None
+    title: str
+    document_ids: list[int]
     created_at: datetime
-    owner_id: int
-    class Config:
-        from_attributes = True
 
-class ChatMessageCreate(BaseModel):
-    message_type: str = Field(..., pattern="^(user|assistant|system)$")
-    content: str
-    metadata_msg: Optional[Dict[str, Any]] = None
+
+class Citation(BaseModel):
+    source_id: str
+    chunk_id: int
+    document_id: int
+    document_name: str
+    page_number: int | None
+    snippet: str
+
 
 class ChatMessageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
-    message_type: str
+    role: str
     content: str
-    metadata_msg: Optional[Dict[str, Any]] = None
+    citations: list[Citation]
+    model_name: str | None = None
+    latency_ms: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=4000)
+
 
 class ChatResponse(BaseModel):
-    response: str
-    execution_id: Optional[int] = None
-    sources: Optional[List[Dict[str, Any]]] = None
-    metadata_msg: Optional[Dict[str, Any]] = None
+    message: ChatMessageResponse

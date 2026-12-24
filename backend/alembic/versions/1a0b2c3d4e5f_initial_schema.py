@@ -1,4 +1,4 @@
-"""Initial PostgreSQL schema, including pgvector.
+"""Initial document RAG schema.
 
 Revision ID: 1a0b2c3d4e5f
 Revises:
@@ -30,12 +30,17 @@ def upgrade() -> None:
     op.create_table(
         "documents",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("filename", sa.String(), nullable=False),
         sa.Column("original_filename", sa.String(), nullable=False),
-        sa.Column("file_path", sa.String(), nullable=False),
+        sa.Column("storage_key", sa.String(), nullable=False),
         sa.Column("file_size", sa.Integer(), nullable=False),
         sa.Column("content_type", sa.String(), nullable=False),
-        sa.Column("extracted_text", sa.Text()),
+        sa.Column("sha256", sa.String(64), nullable=False),
+        sa.Column("status", sa.String(20), nullable=False),
+        sa.Column("error_code", sa.String(80)),
+        sa.Column("page_count", sa.Integer()),
+        sa.Column("processing_started_at", sa.DateTime(timezone=True)),
+        sa.Column("indexed_at", sa.DateTime(timezone=True)),
+        sa.Column("attempts", sa.Integer(), nullable=False),
         sa.Column("owner_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True)),
@@ -55,28 +60,14 @@ def upgrade() -> None:
     op.create_index("ix_user_sessions_user_id", "user_sessions", ["user_id"])
 
     op.create_table(
-        "workflows",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("name", sa.String(), nullable=False),
-        sa.Column("description", sa.Text()),
-        sa.Column("workflow_data", sa.JSON()),
-        sa.Column("is_active", sa.Boolean()),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True)),
-        sa.Column("owner_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
-    )
-    op.create_index("ix_workflows_id", "workflows", ["id"])
-
-    op.create_table(
         "chat_sessions",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("workflow_id", sa.Integer(), sa.ForeignKey("workflows.id"), nullable=False),
-        sa.Column("session_name", sa.String()),
+        sa.Column("owner_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
+        sa.Column("title", sa.String(200), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True)),
-        sa.Column("owner_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
     )
-    op.create_index("ix_chat_sessions_id", "chat_sessions", ["id"])
+    op.create_index("ix_chat_sessions_owner_id", "chat_sessions", ["owner_id"])
 
     op.create_table(
         "document_embeddings",
@@ -86,36 +77,34 @@ def upgrade() -> None:
         sa.Column("vector", Vector(768), nullable=False),
         sa.Column("embedding_model", sa.String(), nullable=False),
         sa.Column("chunk_index", sa.Integer(), nullable=False),
+        sa.Column("page_number", sa.Integer()),
+        sa.Column("chunking_version", sa.String(30), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
     )
     op.create_index("ix_document_embeddings_id", "document_embeddings", ["id"])
+    op.create_index("ix_document_embeddings_document_chunk", "document_embeddings", ["document_id", "chunk_index"], unique=True)
 
     op.create_table(
-        "workflow_executions",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("workflow_id", sa.Integer(), sa.ForeignKey("workflows.id"), nullable=False),
-        sa.Column("user_query", sa.Text(), nullable=False),
-        sa.Column("execution_result", sa.JSON()),
-        sa.Column("execution_status", sa.String()),
-        sa.Column("execution_logs", sa.JSON()),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
-        sa.Column("completed_at", sa.DateTime(timezone=True)),
+        "chat_documents",
+        sa.Column("chat_id", sa.Integer(), sa.ForeignKey("chat_sessions.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("document_id", sa.Integer(), sa.ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True),
     )
-    op.create_index("ix_workflow_executions_id", "workflow_executions", ["id"])
-
     op.create_table(
         "chat_messages",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("session_id", sa.Integer(), sa.ForeignKey("chat_sessions.id"), nullable=False),
-        sa.Column("message_type", sa.String(), nullable=False),
+        sa.Column("role", sa.String(20), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
-        sa.Column("metadata_msg", sa.JSON()),
+        sa.Column("citations", sa.JSON(), nullable=False),
+        sa.Column("model_name", sa.String(100)),
+        sa.Column("latency_ms", sa.Integer()),
+        sa.Column("input_tokens", sa.Integer()),
+        sa.Column("output_tokens", sa.Integer()),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
     )
-    op.create_index("ix_chat_messages_id", "chat_messages", ["id"])
+    op.create_index("ix_chat_messages_session_id", "chat_messages", ["session_id"])
 
 
 def downgrade() -> None:
-    for name in ("chat_messages", "workflow_executions", "document_embeddings",
-                 "chat_sessions", "workflows", "user_sessions", "documents", "users"):
+    for name in ("chat_messages", "chat_documents", "document_embeddings", "chat_sessions", "user_sessions", "documents", "users"):
         op.drop_table(name)

@@ -1,31 +1,45 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, JSON, Boolean, ForeignKey
+"""Chats select reusable documents; messages record cited evidence."""
+
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, JSON, String, Table, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+
 from app.core.db import Base
+
+
+chat_documents = Table(
+    "chat_documents", Base.metadata,
+    Column("chat_id", Integer, ForeignKey("chat_sessions.id", ondelete="CASCADE"), primary_key=True),
+    Column("document_id", Integer, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True),
+)
 
 
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
-    id = Column(Integer, primary_key=True, index=True)
-    workflow_id = Column(Integer, ForeignKey("workflows.id"), nullable=False)
-    session_name = Column(String)
+    id = Column(Integer, primary_key=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False, default="New chat")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-    owner_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
     owner = relationship("User", back_populates="chat_sessions")
-    # Relationships
+    documents = relationship("Document", secondary=chat_documents)
     messages = relationship("ChatMessage", back_populates="session", cascade="all, delete-orphan")
+
 
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
 
-    id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(Integer, ForeignKey("chat_sessions.id"), nullable=False)
-    message_type = Column(String, nullable=False)  # user, assistant, system
+    id = Column(Integer, primary_key=True)
+    session_id = Column(Integer, ForeignKey("chat_sessions.id"), nullable=False, index=True)
+    role = Column(String(20), nullable=False)
     content = Column(Text, nullable=False)
-    metadata_msg = Column(JSON)  # Store additional info like execution_id, sources, etc.
+    citations = Column(JSON, nullable=False, default=list)
+    model_name = Column(String(100))
+    latency_ms = Column(Integer)
+    input_tokens = Column(Integer)
+    output_tokens = Column(Integer)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    # Relationships
     session = relationship("ChatSession", back_populates="messages")
