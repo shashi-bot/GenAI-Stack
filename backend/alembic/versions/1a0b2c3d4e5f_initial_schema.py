@@ -39,6 +39,7 @@ def upgrade() -> None:
         sa.Column("error_code", sa.String(80)),
         sa.Column("page_count", sa.Integer()),
         sa.Column("processing_started_at", sa.DateTime(timezone=True)),
+        sa.Column("enqueued_at", sa.DateTime(timezone=True)),
         sa.Column("indexed_at", sa.DateTime(timezone=True)),
         sa.Column("attempts", sa.Integer(), nullable=False),
         sa.Column("owner_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),

@@ -29,6 +29,7 @@ class DocumentService:
         if document.status == "failed":
             document.status = "pending"
             document.error_code = None
+            document.enqueued_at = None
             return self.repository.save(document)
         return document
 

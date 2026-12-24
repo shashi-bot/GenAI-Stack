@@ -20,10 +20,12 @@ def _scrub_event(event, hint):
     return event
 
 
-def configure_observability(app: FastAPI | None = None) -> None:
+def configure_observability(app: FastAPI | None = None,
+                            service_name: str = "genai-stack-api") -> None:
     if settings.sentry_dsn:
         import sentry_sdk
         from sentry_sdk.integrations.fastapi import FastApiIntegration
+        from sentry_sdk.integrations.celery import CeleryIntegration
 
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
@@ -31,7 +33,7 @@ def configure_observability(app: FastAPI | None = None) -> None:
             send_default_pii=False,
             default_integrations=False,
             auto_enabling_integrations=False,
-            integrations=[FastApiIntegration()],
+            integrations=[FastApiIntegration()] if app is not None else [CeleryIntegration()],
             max_request_body_size="never",
             traces_sample_rate=0.0,
             enable_logs=True,
@@ -47,7 +49,7 @@ def configure_observability(app: FastAPI | None = None) -> None:
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-        provider = TracerProvider(resource=Resource.create({"service.name": "genai-stack-api"}))
+        provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
             endpoint=settings.otel_exporter_otlp_endpoint.rstrip("/") + "/v1/traces"
         )))

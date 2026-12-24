@@ -17,6 +17,7 @@ class Document(Base):
     error_code = Column(String(80))
     page_count = Column(Integer)
     processing_started_at = Column(DateTime(timezone=True))
+    enqueued_at = Column(DateTime(timezone=True))
     indexed_at = Column(DateTime(timezone=True))
     attempts = Column(Integer, nullable=False, default=0)
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)

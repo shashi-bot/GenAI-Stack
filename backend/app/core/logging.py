@@ -7,7 +7,7 @@ import logging
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         data = {"level": record.levelname, "logger": record.name, "message": record.getMessage()}
-        for key in ("request_id", "method", "route", "status", "duration_ms"):
+        for key in ("request_id", "method", "route", "status", "duration_ms", "document_id", "count"):
             if hasattr(record, key):
                 data[key] = getattr(record, key)
         if record.exc_info:

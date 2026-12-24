@@ -19,6 +19,7 @@ def test_auth_upload_and_owner_scoped_api(db, tmp_path, monkeypatch):
 
     monkeypatch.setattr(GeminiProvider, "embed", fake_embed)
     monkeypatch.setattr(GeminiProvider, "generate_response", fake_generate)
+    monkeypatch.setattr("app.modules.documents.router.enqueue_document", lambda *_: True)
 
     def override_db():
         yield db

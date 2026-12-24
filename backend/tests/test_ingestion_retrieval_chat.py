@@ -9,7 +9,7 @@ from app.integrations.storage import LocalStorage
 from app.modules.chat.service import ABSTAIN, ChatService
 from app.modules.documents.repository import DocumentRepository
 from app.modules.documents.service import DocumentService
-from app.modules.ingestion.service import claim_next_document, index_document
+from app.modules.ingestion.service import claim_document, index_document
 from app.modules.retrieval.service import RetrievalService, split_text
 
 
@@ -47,7 +47,7 @@ async def test_index_retrieve_and_chat_cite_only_owned_documents(db, tmp_path):
         "file_size": path.stat().st_size, "content_type": "text/plain",
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
     }, alice.id)
-    assert claim_next_document(db) == (document.id, alice.id)
+    assert claim_document(db, document.id) == (document.id, alice.id)
     assert await index_document(db, document.id, alice.id, FakeEmbeddings(), LocalStorage(tmp_path)) == 1
     assert document.status == "ready"
 
@@ -98,13 +98,13 @@ async def test_failed_index_can_be_retried_without_exposing_provider_error(db, t
         "file_size": path.stat().st_size, "content_type": "text/plain",
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
     }, user.id)
-    assert claim_next_document(db) == (document.id, user.id)
+    assert claim_document(db, document.id) == (document.id, user.id)
     assert await index_document(db, document.id, user.id, FailingEmbeddings(), LocalStorage(tmp_path)) == 0
     assert document.status == "failed"
     assert document.error_code == "RuntimeError"
-    assert claim_next_document(db) is None
+    assert claim_document(db, document.id) is None
     assert service.retry(document.id, user.id).status == "pending"
-    assert claim_next_document(db) == (document.id, user.id)
+    assert claim_document(db, document.id) == (document.id, user.id)
     assert await index_document(db, document.id, user.id, FakeEmbeddings(), LocalStorage(tmp_path)) == 1
     assert document.status == "ready"
 

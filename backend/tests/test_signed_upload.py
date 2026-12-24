@@ -9,7 +9,7 @@ from app.core.db import get_db
 from app.integrations.storage import S3Storage
 from app.main import app
 from app.modules.documents.models import Document
-from app.modules.ingestion.service import claim_next_document
+from app.modules.ingestion.service import claim_document
 from app.modules.documents.upload_service import cleanup_abandoned_uploads
 
 
@@ -50,6 +50,7 @@ def test_signed_upload_is_private_and_queued_only_after_verified_completion(db, 
     storage = S3Storage("private-test", "ap-south-1", fake)
     monkeypatch.setattr(settings, "storage_backend", "s3")
     monkeypatch.setattr("app.modules.documents.router.get_storage", lambda: storage)
+    monkeypatch.setattr("app.modules.documents.router.enqueue_document", lambda *_: True)
 
     def override_db():
         yield db
@@ -77,7 +78,7 @@ def test_signed_upload_is_private_and_queued_only_after_verified_completion(db, 
             assert initiated.json()["document"]["status"] == "uploading"
             assert fake.signed["ExpiresIn"] == 300
             assert ["content-length-range", 1, settings.max_file_size + 4096] in fake.signed["Conditions"]
-            assert claim_next_document(db) is None
+            assert claim_document(db, document_id) is None
             assert bob.post(f"/api/documents/uploads/{document_id}/complete").status_code == 404
             assert alice.post(f"/api/documents/uploads/{document_id}/complete").status_code == 409
             fake.objects[("private-test", staging_key)] = (content, "text/plain")
@@ -89,7 +90,7 @@ def test_signed_upload_is_private_and_queued_only_after_verified_completion(db, 
             assert not final_key.startswith("staging/")
             assert ("private-test", final_key) in fake.objects
             assert ("private-test", staging_key) not in fake.objects
-            assert claim_next_document(db)[0] == document_id
+            assert claim_document(db, document_id)[0] == document_id
 
             bad = alice.post("/api/documents/uploads/initiate", json=payload).json()
             bad_id = bad["document"]["id"]

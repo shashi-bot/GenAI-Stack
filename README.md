@@ -9,12 +9,13 @@ React/Vite frontend ── authenticated API calls ── FastAPI
                                             ├── PostgreSQL + pgvector
                                             ├── local upload volume or private S3 bucket
                                             └── Gemini chat + embeddings
-Index worker ── claims queued documents in PostgreSQL ── extracts, chunks, embeds, indexes
+FastAPI ── publishes document IDs ── Redis broker ── Celery workers
+Celery Beat ── schedules recovery and abandoned-upload cleanup
 ```
 
-The API uses a short-lived access token and a revocable refresh session in an HttpOnly cookie. Each document, chat, and retrieval query is scoped to its owner. Alembic creates the schema, including pgvector, when the API container starts. The index worker runs separately from API replicas and records `pending`, `processing`, `ready`, or `failed` status for each document.
+The API uses a short-lived access token and a revocable refresh session in an HttpOnly cookie. Each document, chat, and retrieval query is scoped to its owner. Alembic creates the schema, including pgvector, when the API container starts. The API publishes Celery tasks to Redis after the document record commits. Celery workers process them separately from API replicas and record `pending`, `processing`, `ready`, or `failed` status in PostgreSQL. Celery Beat runs one scheduler for missed-job recovery and abandoned S3 upload cleanup. Redis carries task messages; PostgreSQL remains the source of truth for document state. No Celery result backend is needed.
 
-The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size, content type, and SHA-256, copies the accepted object to a private final key, and only then queues indexing. The index worker removes abandoned upload reservations after one hour. No cloud resources have been provisioned by this repository.
+The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size, content type, and SHA-256, copies the accepted object to a private final key, and only then queues indexing. Celery Beat schedules abandoned-upload cleanup after one hour. No cloud resources have been provisioned by this repository.
 
 The API and worker use the AWS SDK credential chain. Their workload role needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on this bucket's object prefix. The bucket must allow browser `POST` from the frontend origin, with the signed form headers (`Content-Type`, `x-amz-*`) in its CORS rules; keep public access blocked. Add a lifecycle rule to remove orphaned objects under the `staging/` prefix after expiry, since a signed form can still be submitted until its five-minute deadline even if the user closes the page. The application does not create or configure the bucket, role, CORS, or lifecycle rule.
 
@@ -24,20 +25,21 @@ The API and worker use the AWS SDK credential chain. Their workload role needs `
 2. Start Docker, then run `docker compose up --build` from the repository root.
 3. Open `http://localhost:5173`. The API is at `http://localhost:8000`, with API docs at `/docs`.
 
-The frontend can run without a model key, but document indexing will fail until one is configured. Retry a failed document after configuring the key. The worker shares the upload volume and database with the API.
+The frontend can run without a model key, but document indexing will fail until one is configured. Retry a failed document after configuring the key. The Celery worker shares the upload volume and database with the API; Redis is only the task broker. Docker Compose persists Redis data with AOF. Run exactly one Beat instance per environment, and use a protected Redis URL with TLS outside local development.
 
 ## Run each app separately
 
-Backend, with PostgreSQL/pgvector already available:
+Backend, with PostgreSQL/pgvector and Redis already available:
 
 ```bash
 cd backend
 python3.11 -m venv venv
 venv/bin/pip install -r requirements-dev.txt
-cp .env.example .env  # set DATABASE_URL, SECRET_KEY, and GEMINI_API_KEY
+cp .env.example .env  # set DATABASE_URL, CELERY_BROKER_URL, SECRET_KEY, and GEMINI_API_KEY
 venv/bin/alembic upgrade head
 venv/bin/uvicorn app.main:app --reload
-# in another terminal: venv/bin/python -m app.workers.indexer
+# in another terminal: venv/bin/celery -A app.workers.celery_app:celery_app worker --loglevel=info
+# in a third terminal: venv/bin/celery -A app.workers.celery_app:celery_app beat --loglevel=info
 ```
 
 Frontend:
@@ -68,7 +70,8 @@ Create the evaluation user first. The evaluation command indexes its fixture und
 
 - `backend/app/modules/auth`: users, revocable sessions, protected routes
 - `backend/app/modules/documents`: upload metadata, owner-scoped lifecycle, text extraction
-- `backend/app/modules/ingestion`: durable indexing state and worker logic
+- `backend/app/modules/ingestion`: indexing, Celery dispatch, and recovery logic
+- `backend/app/workers`: Celery app, index task, and periodic maintenance tasks
 - `backend/app/modules/retrieval`: pgvector search and owner/document filters
 - `backend/app/modules/chat`: chats, selected documents, messages, grounded answers
 - `backend/app/modules/evaluation`: retrieval metrics and runner

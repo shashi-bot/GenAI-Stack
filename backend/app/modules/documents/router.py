@@ -16,6 +16,7 @@ from app.modules.documents.repository import DocumentRepository
 from app.modules.documents.schemas import DocumentResponse, UploadInitiate, UploadInstructions
 from app.modules.documents.service import DocumentService
 from app.modules.documents.upload_service import UploadRejected, UploadService, validate_upload
+from app.modules.ingestion.dispatch import enqueue_document
 
 router = APIRouter()
 def _service(db: Session) -> DocumentService:
@@ -49,7 +50,9 @@ def initiate_upload(payload: UploadInitiate, db: Session = Depends(get_db),
 def complete_upload(document_id: int, db: Session = Depends(get_db),
                     user: User = Depends(get_current_user)):
     try:
-        return UploadService(db, _s3_storage()).complete(user.id, document_id)
+        document = UploadService(db, _s3_storage()).complete(user.id, document_id)
+        enqueue_document(db, document)
+        return document
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except UploadRejected as exc:
@@ -73,13 +76,15 @@ async def upload_document(file: UploadFile = File(...), db: Session = Depends(ge
     try:
         storage.put(key, content, file.content_type)
         stored = True
-        return _service(db).create_document({
+        document = _service(db).create_document({
             "original_filename": name,
             "storage_key": key,
             "file_size": len(content),
             "content_type": file.content_type,
             "sha256": hashlib.sha256(content).hexdigest(),
         }, user.id)
+        enqueue_document(db, document)
+        return document
     except Exception:
         if stored:
             storage.delete(key)
@@ -105,6 +110,7 @@ def retry_document(document_id: int, db: Session = Depends(get_db), user: User =
     document = _service(db).retry(document_id, user.id)
     if not document:
         raise HTTPException(404, "Document not found")
+    enqueue_document(db, document)
     return document
 
 

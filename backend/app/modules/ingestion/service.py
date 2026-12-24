@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import logging
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from opentelemetry import trace
 
@@ -19,16 +19,18 @@ logger = logging.getLogger(__name__)
 CHUNKING_VERSION = "page-v1"
 
 
-def claim_next_document(db: Session) -> tuple[int, int] | None:
-    """Claim one pending document; stale processing jobs become retryable."""
-    stale_before = datetime.now(timezone.utc) - timedelta(minutes=30)
+def claim_document(db: Session, document_id: int) -> tuple[int, int] | None:
+    """Atomically claim the document named by a Celery task."""
+    stale_before = datetime.now(timezone.utc) - timedelta(minutes=35)
     document = db.scalar(
-        select(Document).where(or_(
-            Document.status == "pending",
-            and_(Document.status == "processing", Document.processing_started_at < stale_before),
-        )).order_by(Document.id).with_for_update(skip_locked=True).limit(1)
+        select(Document).where(Document.id == document_id).with_for_update(skip_locked=True)
     )
-    if document is None:
+    started = document.processing_started_at if document else None
+    if started is not None and started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    if document is None or not (document.status == "pending" or
+                                (document.status == "processing" and started
+                                 and started < stale_before)):
         return None
     document.status = "processing"
     document.processing_started_at = datetime.now(timezone.utc)

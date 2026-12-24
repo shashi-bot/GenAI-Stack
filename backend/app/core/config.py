@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
     database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/genai_stack"
+    celery_broker_url: str = "redis://localhost:6379/0"
     environment: str = "development"
     log_level: str = "INFO"
     cors_origins_raw: str = "http://localhost:5173"
