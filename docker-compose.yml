@@ -69,6 +69,7 @@ services:
 
   celery-worker:
     build: ./backend
+    user: "10001:10001"
     command: celery -A app.workers.celery_app:celery_app worker --loglevel=info --concurrency=2
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/genai_stack
@@ -90,6 +91,7 @@ services:
 
   celery-beat:
     build: ./backend
+    user: "10001:10001"
     command: celery -A app.workers.celery_app:celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/genai_stack

@@ -45,7 +45,7 @@ frontend/src/
 | 3. Durable ingestion | In progress | Local/S3 adapters, signed S3 upload, worker-side checksum verification and final-key promotion, on-demand owner-scoped downloads, Celery/Redis queue, Beat recovery and cleanup implemented; live local upload/worker handoff verified. Live S3 and document versioning pending |
 | 4. Retrieval and grounded answers | In progress | Owner/document filters and source IDs tested; retrieval quality and abstention calibration pending |
 | 5. Evaluation | In progress | Recall@k/MRR runner and two-case fixture exist; reviewed benchmark and answer-quality evaluation pending |
-| 6. Performance and operations | In progress | Structured logs and optional Sentry/OTLP wired; usage/cost, rate limits and load results pending |
+| 6. Performance and operations | In progress | Structured logs, optional Sentry/OTLP, and unprivileged Celery containers wired; usage/cost, rate limits and load results pending |
 | 7. Frontend and deployment | In progress | New document/chat UI builds and lints; local upload/download and worker handoff verified. Gemini-backed answer and cloud deployment pending |
 | 8. Resume evidence | Planned | Measured baseline and improvement report with dataset size, method, tradeoffs, and reproducible commands |
 
