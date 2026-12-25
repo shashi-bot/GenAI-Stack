@@ -43,10 +43,10 @@ frontend/src/
 | 1. Backend foundation | Complete locally | Initial Alembic migration applied to disposable PostgreSQL/pgvector; clean dependency install and Argon2 auth/session tests pass |
 | 2. Replace builder domain | Complete in code | No workflow tables/routes/UI; chats select owned documents; old builder code removed |
 | 3. Durable ingestion | In progress | Local/S3 adapters, signed S3 upload, worker-side checksum verification and final-key promotion, on-demand owner-scoped downloads, Celery/Redis queue, Beat recovery and cleanup implemented; live local upload/worker handoff verified. Live S3 and document versioning pending |
-| 4. Retrieval and grounded answers | In progress | Owner/document filters and source IDs tested; retrieval quality and abstention calibration pending |
+| 4. Retrieval and grounded answers | In progress | Owner/document filters and source IDs tested; one live Gemini-backed pgvector answer returned the expected fact with a citation on 2026-12-25. Retrieval quality and abstention calibration pending |
 | 5. Evaluation | In progress | Recall@k/MRR runner and two-case fixture exist; reviewed benchmark and answer-quality evaluation pending |
 | 6. Performance and operations | In progress | Structured logs, optional Sentry/OTLP, and unprivileged Celery containers wired; usage/cost, rate limits and load results pending |
-| 7. Frontend and deployment | In progress | New document/chat UI builds and lints; local upload/download and worker handoff verified. Gemini-backed answer and cloud deployment pending |
+| 7. Frontend and deployment | In progress | New document/chat UI builds and lints; local upload/download, worker handoff, and synthetic Gemini-backed chat verified. Browser end-to-end and cloud deployment pending |
 | 8. Resume evidence | Planned | Measured baseline and improvement report with dataset size, method, tradeoffs, and reproducible commands |
 
 ## Measurement rules
@@ -59,9 +59,9 @@ frontend/src/
 ## Immediate changes
 
 - Verify the signed S3 upload and on-demand download URL against a private bucket after the AWS Free plan check. The browser uploads once to a temporary object key; the worker downloads that object once, checks SHA-256, extracts text from the same temporary file, and promotes the verified object to its final key. Configure browser CORS, least-privilege workload permissions, and staging-object lifecycle cleanup when that bucket is available. Fake-S3 tests cover this flow; no bucket or cloud configuration was changed.
-- Complete the upload → worker → pgvector → chat path against disposable PostgreSQL/pgvector after a Gemini key is configured. Alembic, the vector extension, and local upload → worker handoff were verified on 2026-12-25. Without the key, the worker correctly marks the document failed with `ModelUnavailable`.
+- The local upload → worker → pgvector → chat path succeeded with a synthetic document and server-held Gemini key on 2026-12-25. The document became `ready`, the answer included the expected fact, and one source citation was returned. This is a functional smoke check, not a quality benchmark. Alembic and the vector extension were also verified locally.
 - Benchmark ingestion throughput, p95 queue wait, and failure recovery before claiming any user capacity on a resume. Unit tests use a fake broker; one live Celery/Redis upload/worker handoff was checked, which does not prove a 1,000-user load.
 - Verify the S3 adapter against a private bucket only after the AWS Free plan guardrail and a deployment estimate; no cloud resources were created during this refactor. Add document versioning and a larger labeled benchmark before reporting any quality score.
 - Keep the first database migration as a new baseline because the user confirmed no existing PostgreSQL database or Chroma data needs migration. Local Chroma data and local uploads were removed on 2026-12-24 at the user's request.
 - Use a server-held Gemini key for the initial learning environment. Do not require a provider key in the browser. Host PostgreSQL/pgvector and private file storage separately from API replicas.
-- Local Docker is optional for code and unit tests. A disposable Docker Compose project was started for migration and queue checks; no AWS resources were created. A Gemini key is still required to verify live embedding, vector query, and answer generation.
+- Local Docker is optional for code and unit tests. A disposable Docker Compose project was started for migration, queue, and synthetic Gemini-backed RAG checks; no AWS resources were created. Keep the key in the Git-ignored root `.env` for Compose, not in `.env.example` or the frontend.
