@@ -75,7 +75,7 @@ def test_auth_upload_and_owner_scoped_api(db, tmp_path, monkeypatch):
             ))
             db.commit()
             created = alice.post('/api/chat/sessions', json={
-                'title': 'Support', 'document_ids': [document_id]
+                'title': 'New chat', 'document_ids': [document_id]
             })
             assert created.status_code == 201, created.text
             chat_id = created.json()['id']
@@ -86,6 +86,7 @@ def test_auth_upload_and_owner_scoped_api(db, tmp_path, monkeypatch):
             assert answer.status_code == 200, answer.text
             assert answer.json()['message']['citations'][0]['document_id'] == document_id
             assert answer.json()['message']['input_tokens'] == 20
+            assert alice.get(f'/api/chat/sessions/{chat_id}').json()['title'] == 'What does the guide say?'
             assert bob.post(f'/api/chat/sessions/{chat_id}/messages/stream', json={
                 'message': 'What does the guide say?'
             }).status_code == 404
@@ -98,6 +99,7 @@ def test_auth_upload_and_owner_scoped_api(db, tmp_path, monkeypatch):
             assert ''.join(event['text'] for event in events[:-1]) == '**The guide** says so [S1].'
             assert events[-1]['message']['content'] == '**The guide** says so [S1].'
             assert events[-1]['message']['citations'][0]['document_id'] == document_id
+            assert alice.get(f'/api/chat/sessions/{chat_id}').json()['title'] == 'What does the guide say?'
             assert alice.post('/api/auth/refresh').status_code == 200
             assert alice.post('/api/auth/logout').status_code == 204
             assert alice.get('/api/auth/me').status_code == 401

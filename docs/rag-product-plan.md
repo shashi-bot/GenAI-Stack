@@ -46,7 +46,7 @@ frontend/src/
 | 4. Retrieval and grounded answers | In progress | Owner/document filters and source IDs tested; one live Gemini-backed pgvector answer returned the expected fact with a citation on 2026-12-25. Retrieval quality and abstention calibration pending |
 | 5. Evaluation | In progress | Recall@k/MRR runner and two-case fixture exist; reviewed benchmark and answer-quality evaluation pending |
 | 6. Performance and operations | In progress | Structured logs, optional Sentry/OTLP, and unprivileged Celery containers wired; usage/cost, rate limits and load results pending |
-| 7. Frontend and deployment | In progress | Document/chat UI builds and lints; fixed-height scrolling chat renders Markdown, and Gemini responses stream in chunks. Local upload/download, worker handoff, and synthetic streamed chat API verified. Browser end-to-end and cloud deployment pending |
+| 7. Frontend and deployment | In progress | Document/chat UI builds and lints; fixed-height scrolling chat renders Markdown, Gemini responses stream in chunks, and chats receive first-question titles. Local upload/download, worker handoff, synthetic streamed chat API, and existing-chat title migration verified. Browser end-to-end and cloud deployment pending |
 | 8. Resume evidence | Planned | Measured baseline and improvement report with dataset size, method, tradeoffs, and reproducible commands |
 
 ## Measurement rules

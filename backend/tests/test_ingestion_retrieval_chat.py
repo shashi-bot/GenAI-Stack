@@ -6,7 +6,7 @@ from app.modules.auth.repository import AuthRepository
 from app.modules.auth.service import AuthService
 from app.integrations.gemini import GenerationResult
 from app.integrations.storage import LocalStorage
-from app.modules.chat.service import ABSTAIN, ChatService
+from app.modules.chat.service import ABSTAIN, ChatService, title_from_question
 from app.modules.documents.repository import DocumentRepository
 from app.modules.documents.service import DocumentService
 from app.modules.ingestion.service import claim_document, index_document
@@ -130,3 +130,8 @@ async def test_chat_abstains_without_indexed_evidence(db, tmp_path):
 
 def test_chunking_does_not_add_overlap_only_chunk():
     assert split_text("abcdefghij", chunk_size=8, overlap=3) == ["abcdefgh", "fghij"]
+
+
+def test_chat_title_uses_shortened_first_question():
+    assert title_from_question("  How   does\nretrieval work?  ") == "How does retrieval work?"
+    assert len(title_from_question("x" * 100)) == 60

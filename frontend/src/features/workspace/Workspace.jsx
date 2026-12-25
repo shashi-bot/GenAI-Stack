@@ -203,6 +203,7 @@ export default function Workspace() {
     event.preventDefault();
     if (!activeChat || !question.trim()) return;
     const text = question.trim();
+    const sessionId = activeChat.id;
     followMessages.current = true;
     setQuestion("");
     setBusy(true);
@@ -218,7 +219,7 @@ export default function Workspace() {
       id: replyId, role: "assistant", content: "", citations: [],
     }]);
     try {
-      await streamChatMessage(activeChat.id, text,
+      await streamChatMessage(sessionId, text,
         (delta) => setMessages((current) => current.map((item) =>
           item.id === replyId ? { ...item, content: item.content + delta } : item,
         )),
@@ -230,6 +231,13 @@ export default function Workspace() {
       setMessages((current) => current.filter((item) => item.id !== replyId));
       setError(failure.message || "Could not get an answer. Your question remains in the chat.");
     } finally {
+      try {
+        const updated = await api.get(`/api/chat/sessions/${sessionId}`);
+        setActiveChat((current) => current?.id === sessionId ? updated : current);
+        setChats((current) => current.map((chat) => chat.id === sessionId ? updated : chat));
+      } catch {
+        // The saved title will appear on the next chat-list load.
+      }
       setBusy(false);
     }
   };
