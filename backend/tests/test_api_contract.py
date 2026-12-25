@@ -1,3 +1,6 @@
+import json
+from contextlib import nullcontext
+
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -17,9 +20,15 @@ def test_auth_upload_and_owner_scoped_api(db, tmp_path, monkeypatch):
     async def fake_generate(self, system_prompt, user_prompt, temperature):
         return GenerationResult("The guide says so [S1].", 20, 8)
 
+    async def fake_stream(self, system_prompt, user_prompt, temperature):
+        yield GenerationResult("**The guide** ", None, None)
+        yield GenerationResult("says so [S1].", 20, 8)
+
     monkeypatch.setattr(GeminiProvider, "embed", fake_embed)
     monkeypatch.setattr(GeminiProvider, "generate_response", fake_generate)
+    monkeypatch.setattr(GeminiProvider, "stream_response", fake_stream)
     monkeypatch.setattr("app.modules.documents.router.enqueue_document", lambda *_: True)
+    monkeypatch.setattr("app.modules.chat.router.SessionLocal", lambda: nullcontext(db))
 
     def override_db():
         yield db
@@ -77,6 +86,18 @@ def test_auth_upload_and_owner_scoped_api(db, tmp_path, monkeypatch):
             assert answer.status_code == 200, answer.text
             assert answer.json()['message']['citations'][0]['document_id'] == document_id
             assert answer.json()['message']['input_tokens'] == 20
+            assert bob.post(f'/api/chat/sessions/{chat_id}/messages/stream', json={
+                'message': 'What does the guide say?'
+            }).status_code == 404
+            streamed = alice.post(f'/api/chat/sessions/{chat_id}/messages/stream', json={
+                'message': 'What does the guide say?'
+            })
+            assert streamed.status_code == 200
+            events = [json.loads(line) for line in streamed.text.splitlines()]
+            assert [event['type'] for event in events] == ['delta', 'delta', 'done']
+            assert ''.join(event['text'] for event in events[:-1]) == '**The guide** says so [S1].'
+            assert events[-1]['message']['content'] == '**The guide** says so [S1].'
+            assert events[-1]['message']['citations'][0]['document_id'] == document_id
             assert alice.post('/api/auth/refresh').status_code == 200
             assert alice.post('/api/auth/logout').status_code == 204
             assert alice.get('/api/auth/me').status_code == 401

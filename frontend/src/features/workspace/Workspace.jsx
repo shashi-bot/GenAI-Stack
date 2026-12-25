@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   BookOpen,
   Download,
@@ -12,6 +14,7 @@ import {
 import api from "../../lib/api";
 import { useAuth } from "../auth/useAuth";
 import { uploadDocument } from "./uploadDocument";
+import { streamChatMessage } from "./streamMessage";
 
 function documentStatus(document) {
   if (document.status === "uploading")
@@ -34,6 +37,13 @@ export default function Workspace() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const fileInput = useRef(null);
+  const messagesRef = useRef(null);
+  const followMessages = useRef(true);
+
+  useEffect(() => {
+    const container = messagesRef.current;
+    if (container && followMessages.current) container.scrollTop = container.scrollHeight;
+  }, [messages]);
 
   const loadDocuments = useCallback(async () => {
     try {
@@ -58,6 +68,7 @@ export default function Workspace() {
   }, [loadDocuments, loadChats]);
 
   const openChat = async (chat) => {
+    followMessages.current = true;
     setActiveChat(chat);
     setSelectedIds(chat.document_ids);
     setError("");
@@ -69,6 +80,7 @@ export default function Workspace() {
   };
 
   const newChat = () => {
+    followMessages.current = true;
     setActiveChat(null);
     setMessages([]);
     setQuestion("");
@@ -191,6 +203,7 @@ export default function Workspace() {
     event.preventDefault();
     if (!activeChat || !question.trim()) return;
     const text = question.trim();
+    followMessages.current = true;
     setQuestion("");
     setBusy(true);
     setError("");
@@ -200,18 +213,22 @@ export default function Workspace() {
       content: text,
       citations: [],
     };
-    setMessages((current) => [...current, optimistic]);
+    const replyId = `reply-${Date.now()}`;
+    setMessages((current) => [...current, optimistic, {
+      id: replyId, role: "assistant", content: "", citations: [],
+    }]);
     try {
-      const result = await api.post(
-        `/api/chat/sessions/${activeChat.id}/messages`,
-        { message: text },
+      await streamChatMessage(activeChat.id, text,
+        (delta) => setMessages((current) => current.map((item) =>
+          item.id === replyId ? { ...item, content: item.content + delta } : item,
+        )),
+        (message) => setMessages((current) => current.map((item) =>
+          item.id === replyId ? message : item,
+        )),
       );
-      setMessages((current) => [...current, result.message]);
     } catch (failure) {
-      setError(
-        failure.response?.data?.detail ||
-          "Could not get an answer. Your question remains in the chat.",
-      );
+      setMessages((current) => current.filter((item) => item.id !== replyId));
+      setError(failure.message || "Could not get an answer. Your question remains in the chat.");
     } finally {
       setBusy(false);
     }
@@ -302,7 +319,10 @@ export default function Workspace() {
               </div>
             ) : (
               <>
-                <div className="messages">
+                <div className="messages" ref={messagesRef} onScroll={(event) => {
+                  const element = event.currentTarget;
+                  followMessages.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+                }}>
                   {messages.length === 0 && (
                     <div className="empty-messages">
                       Ask a question about the selected documents. Answers will
@@ -317,7 +337,13 @@ export default function Workspace() {
                       <div className="message-role">
                         {message.role === "user" ? "You" : "GenAI Stack"}
                       </div>
-                      <p>{message.content}</p>
+                      {message.role === "assistant" ? (
+                        <div className="message-markdown">
+                          <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>
+                            {message.content || "Thinking…"}
+                          </ReactMarkdown>
+                        </div>
+                      ) : <p>{message.content}</p>}
                       {message.citations?.length > 0 && (
                         <div className="citations">
                           <strong>Sources</strong>

@@ -28,9 +28,13 @@ a {
 }
 .app-shell {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 .sidebar {
+  flex: none;
+  min-height: 0;
   width: 248px;
   background: #142e2a;
   color: #eaf4ee;
@@ -122,6 +126,7 @@ a {
 .main-panel {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -158,15 +163,17 @@ a {
   grid-template-columns: minmax(0, 1fr) 312px;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 .conversation {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 103px);
+  min-height: 0;
   min-width: 0;
 }
 .messages {
   flex: 1;
+  min-height: 0;
   padding: 26px max(26px, calc((100% - 820px) / 2));
   overflow: auto;
   display: flex;
@@ -201,7 +208,7 @@ a {
   padding: 17px 19px;
   max-width: 770px;
   line-height: 1.55;
-  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .message.user {
   align-self: flex-end;
@@ -212,6 +219,14 @@ a {
 .message p {
   margin: 5px 0;
 }
+.message.user p { white-space: pre-wrap; }
+.message-markdown > :first-child { margin-top: 6px; }
+.message-markdown > :last-child { margin-bottom: 0; }
+.message-markdown ul, .message-markdown ol { padding-left: 22px; }
+.message-markdown li { margin: 4px 0; }
+.message-markdown pre, .message-markdown table { display: block; max-width: 100%; overflow-x: auto; }
+.message-markdown pre { padding: 12px; background: #f3f7f4; border-radius: 8px; }
+.message-markdown code { font-size: 0.9em; }
 .message-role {
   font-size: 11px;
   letter-spacing: 0.1em;
@@ -523,11 +538,12 @@ a {
 }
 @media (max-width: 720px) {
   .app-shell {
-    display: block;
+    flex-direction: column;
   }
   .sidebar {
     width: 100%;
     min-height: auto;
+    max-height: 112px;
     padding: 12px;
     gap: 10px;
   }
@@ -562,6 +578,7 @@ a {
   .content-grid {
     display: flex;
     flex-direction: column-reverse;
+    min-height: 0;
   }
   .library-panel {
     border-left: 0;
@@ -570,7 +587,8 @@ a {
     padding: 16px;
   }
   .conversation {
-    min-height: calc(100vh - 430px);
+    flex: 1;
+    min-height: 0;
   }
   .messages {
     padding: 16px;

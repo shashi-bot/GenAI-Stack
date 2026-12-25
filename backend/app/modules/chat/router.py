@@ -1,9 +1,12 @@
 """Chat endpoints with document selection and source-backed answers."""
 
+import json
+import logging
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.core.db import get_db
+from app.core.db import SessionLocal, get_db
 from app.integrations.gemini import ModelUnavailable
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
@@ -11,6 +14,7 @@ from app.modules.chat.schemas import ChatCreate, ChatDocumentsUpdate, ChatMessag
 from app.modules.chat.service import ChatService
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _view(session) -> ChatSessionResponse:
@@ -75,3 +79,24 @@ async def send_message(session_id: int, payload: ChatRequest, db: Session = Depe
         raise HTTPException(404 if str(exc) == "Chat not found" else 400, str(exc)) from exc
     except ModelUnavailable as exc:
         raise HTTPException(503, "Model service is unavailable") from exc
+
+
+@router.post("/sessions/{session_id}/messages/stream")
+async def stream_message(session_id: int, payload: ChatRequest, db: Session = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    if not ChatService(db).get_session(session_id, user.id):
+        raise HTTPException(404, "Chat not found")
+
+    async def events():
+        with SessionLocal() as stream_db:
+            try:
+                async for kind, value in ChatService(stream_db).stream_message(session_id, user.id, payload.message):
+                    event = ({"type": "delta", "text": value} if kind == "delta" else
+                             {"type": "done", "message": ChatMessageResponse.model_validate(value).model_dump(mode="json")})
+                    yield json.dumps(event) + "\n"
+            except Exception:
+                logger.exception("chat_stream_failed", extra={"session_id": session_id})
+                yield json.dumps({"type": "error", "message": "Could not complete the answer."}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

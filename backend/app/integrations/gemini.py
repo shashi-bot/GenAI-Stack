@@ -3,6 +3,7 @@
 from google import genai
 from google.genai import types
 from dataclasses import dataclass
+from typing import AsyncIterator
 
 from app.core.config import settings
 
@@ -43,6 +44,29 @@ class GeminiProvider:
                 input_tokens=getattr(usage, "prompt_token_count", None),
                 output_tokens=getattr(usage, "candidates_token_count", None),
             )
+        finally:
+            await client.aio.aclose()
+
+    async def stream_response(self, system_prompt: str, user_prompt: str,
+                              temperature: float = 0.7) -> AsyncIterator[GenerationResult]:
+        if not self.api_key:
+            raise ModelUnavailable("GEMINI_API_KEY is not configured on the backend")
+        client = genai.Client(api_key=self.api_key)
+        try:
+            stream = await client.aio.models.generate_content_stream(
+                model=settings.gemini_model,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt, temperature=temperature,
+                ),
+            )
+            async for chunk in stream:
+                usage = chunk.usage_metadata
+                yield GenerationResult(
+                    chunk.text or "",
+                    getattr(usage, "prompt_token_count", None),
+                    getattr(usage, "candidates_token_count", None),
+                )
         finally:
             await client.aio.aclose()
 
