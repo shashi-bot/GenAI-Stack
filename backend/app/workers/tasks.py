@@ -7,6 +7,10 @@ from celery.signals import worker_process_init
 
 from app.core.config import settings
 from app.core.db import SessionLocal
+from app.modules.auth import models as auth_models  # noqa: F401 - register ORM relationships
+from app.modules.chat import models as chat_models  # noqa: F401
+from app.modules.documents import models as document_models  # noqa: F401
+from app.modules.retrieval import models as retrieval_models  # noqa: F401
 from app.core.logging import configure_logging
 from app.core.observability import configure_observability
 from app.integrations.storage import get_storage

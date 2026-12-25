@@ -5,6 +5,7 @@ from pathlib import Path
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -103,6 +104,35 @@ def get_document(document_id: int, db: Session = Depends(get_db), user: User = D
     if not document:
         raise HTTPException(404, "Document not found")
     return document
+
+
+@router.get("/{document_id}/download-url")
+def document_download_url(document_id: int, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    document = _service(db).get_document(document_id, user.id)
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    if document.status == "uploading" or document.storage_key.startswith("staging/"):
+        raise HTTPException(409, "Document is not verified yet")
+    storage = _s3_storage()
+    return {"download_url": storage.presign_download(document.storage_key)}
+
+
+@router.get("/{document_id}/content")
+def document_content(document_id: int, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    document = _service(db).get_document(document_id, user.id)
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    if document.status == "uploading":
+        raise HTTPException(409, "Upload is not complete")
+    if settings.storage_backend != "local":
+        raise HTTPException(409, "Use the signed download URL")
+    with get_storage().materialize(document.storage_key) as path:
+        if not path.is_file():
+            raise HTTPException(404, "Stored file not found")
+        return FileResponse(path, media_type=document.content_type,
+                            filename=document.original_filename)
 
 
 @router.post("/{document_id}/retry", response_model=DocumentResponse)

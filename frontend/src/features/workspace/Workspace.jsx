@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
+  Download,
   FileText,
   LogOut,
   MessageSquarePlus,
@@ -151,6 +152,26 @@ export default function Workspace() {
       await loadDocuments();
     } catch {
       setError("Could not retry indexing.");
+    }
+  };
+
+  const downloadDocument = async (document) => {
+    try {
+      const { method } = await api.get("/api/documents/upload-method");
+      if (method === "direct-s3") {
+        const { download_url: url } = await api.get(`/api/documents/${document.id}/download-url`);
+        window.location.assign(url);
+        return;
+      }
+      const content = await api.get(`/api/documents/${document.id}/content`, { responseType: "blob" });
+      const url = URL.createObjectURL(content);
+      const link = window.document.createElement("a");
+      link.href = url;
+      link.download = document.original_filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (failure) {
+      setError(failure.response?.data?.detail || "Could not download document.");
     }
   };
 
@@ -402,7 +423,16 @@ export default function Workspace() {
                     </span>
                   </label>
                   <div className="document-actions">
-                    {document.status === "failed" && (
+                    {document.status !== "uploading" && (
+                      <button
+                        onClick={() => downloadDocument(document)}
+                        title="Download document"
+                        aria-label={`Download ${document.original_filename}`}
+                      >
+                        <Download size={15} />
+                      </button>
+                    )}
+                    {document.status === "failed" && document.error_code !== "UploadRejected" && (
                       <button
                         onClick={() => retryDocument(document)}
                         title="Retry indexing"

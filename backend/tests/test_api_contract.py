@@ -49,6 +49,10 @@ def test_auth_upload_and_owner_scoped_api(db, tmp_path, monkeypatch):
             document_id = upload.json()['id']
             assert upload.json()['status'] == 'pending'
             assert bob.get(f'/api/documents/{document_id}').status_code == 404
+            assert bob.get(f'/api/documents/{document_id}/content').status_code == 404
+            downloaded = alice.get(f'/api/documents/{document_id}/content')
+            assert downloaded.status_code == 200
+            assert downloaded.content == b'A useful guide'
             assert bob.get('/api/documents/').json() == []
             assert bob.post('/api/chat/sessions', json={
                 'title': 'Not mine', 'document_ids': [document_id]

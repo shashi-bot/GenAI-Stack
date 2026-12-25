@@ -1,7 +1,5 @@
 """Browser-to-S3 upload lifecycle; only verified objects enter the indexing queue."""
 
-import hashlib
-import hmac
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -63,7 +61,7 @@ class UploadService:
         document = self.documents.get_document(document_id, owner_id)
         if document is None:
             raise LookupError("Document not found")
-        if document.status in ("pending", "processing", "ready") and not document.storage_key.startswith("staging/"):
+        if document.status in ("pending", "processing", "ready"):
             return document
         if document.status != "uploading":
             raise UploadRejected("Document is not waiting for an upload")
@@ -78,24 +76,10 @@ class UploadService:
                 or metadata.get("ContentType") != document.content_type):
             self._discard(document)
             raise UploadRejected("Uploaded file does not match its declared size or type")
-        with self.storage.materialize(document.storage_key) as path:
-            with path.open("rb") as content:
-                actual_hash = hashlib.file_digest(content, "sha256").hexdigest()
-        if not hmac.compare_digest(actual_hash, document.sha256):
-            self._discard(document)
-            raise UploadRejected("Uploaded file checksum does not match")
-        source_key = document.storage_key
-        final_key = source_key.removeprefix("staging/")
-        self.storage.copy_verified(source_key, final_key, metadata["ETag"])
-        document.storage_key = final_key
+        # The worker checks SHA-256 using the same temporary download it parses.
         document.status = "pending"
         document.error_code = None
-        saved = self.documents.repository.save(document)
-        try:
-            self.storage.delete(source_key)
-        except Exception:
-            logger.warning("staged_upload_cleanup_failed", extra={"document_id": document_id})
-        return saved
+        return self.documents.repository.save(document)
 
     def _discard(self, document: Document) -> None:
         self.storage.delete(document.storage_key)

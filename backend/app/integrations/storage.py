@@ -70,6 +70,11 @@ class S3Storage:
             ExpiresIn=300,
         )
 
+    def presign_download(self, key: str) -> str:
+        return self.client.generate_presigned_url(
+            "get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=300,
+        )
+
     def head(self, key: str) -> dict:
         return self.client.head_object(Bucket=self.bucket, Key=key)
 

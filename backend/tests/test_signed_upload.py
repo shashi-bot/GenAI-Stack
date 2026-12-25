@@ -1,4 +1,5 @@
 import hashlib
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
@@ -10,6 +11,7 @@ from app.integrations.storage import S3Storage
 from app.main import app
 from app.modules.documents.models import Document
 from app.modules.ingestion.service import claim_document
+from app.modules.ingestion.service import index_document
 from app.modules.documents.upload_service import cleanup_abandoned_uploads
 
 
@@ -23,6 +25,12 @@ class FakeS3:
         return {"url": "https://example.invalid/upload", "fields": {
             "key": kwargs["Key"], "Content-Type": kwargs["Fields"]["Content-Type"],
         }}
+
+    def generate_presigned_url(self, operation, Params, ExpiresIn):
+        assert operation == "get_object"
+        assert ExpiresIn == 300
+        assert Params["Bucket"] == "private-test"
+        return f"https://example.invalid/download/{Params['Key']}"
 
     def head_object(self, Bucket, Key):
         if (Bucket, Key) not in self.objects:
@@ -79,6 +87,7 @@ def test_signed_upload_is_private_and_queued_only_after_verified_completion(db, 
             assert fake.signed["ExpiresIn"] == 300
             assert ["content-length-range", 1, settings.max_file_size + 4096] in fake.signed["Conditions"]
             assert claim_document(db, document_id) is None
+            assert alice.get(f"/api/documents/{document_id}/download-url").status_code == 409
             assert bob.post(f"/api/documents/uploads/{document_id}/complete").status_code == 404
             assert alice.post(f"/api/documents/uploads/{document_id}/complete").status_code == 409
             fake.objects[("private-test", staging_key)] = (content, "text/plain")
@@ -86,11 +95,37 @@ def test_signed_upload_is_private_and_queued_only_after_verified_completion(db, 
             assert completed.status_code == 200, completed.text
             assert completed.json()["status"] == "pending"
             assert alice.post(f"/api/documents/uploads/{document_id}/complete").status_code == 200
+            assert db.get(Document, document_id).storage_key == staging_key
+            assert alice.get(f"/api/documents/{document_id}/download-url").status_code == 409
+            assert claim_document(db, document_id)[0] == document_id
+
+            class FakeProvider:
+                async def embed(self, texts):
+                    return [[1.0] + [0.0] * 767 for _ in texts]
+
+            assert asyncio.run(index_document(db, document_id, db.get(Document, document_id).owner_id,
+                                              provider=FakeProvider(), storage=storage)) == 1
             final_key = db.get(Document, document_id).storage_key
+            assert db.get(Document, document_id).status == "ready"
             assert not final_key.startswith("staging/")
             assert ("private-test", final_key) in fake.objects
             assert ("private-test", staging_key) not in fake.objects
-            assert claim_document(db, document_id)[0] == document_id
+            assert bob.get(f"/api/documents/{document_id}/download-url").status_code == 404
+            downloaded = alice.get(f"/api/documents/{document_id}/download-url")
+            assert downloaded.json()["download_url"] == f"https://example.invalid/download/{final_key}"
+
+            altered = alice.post("/api/documents/uploads/initiate", json=payload).json()
+            altered_id = altered["document"]["id"]
+            altered_key = altered["fields"]["key"]
+            fake.objects[("private-test", altered_key)] = (b"X" * len(content), "text/plain")
+            assert alice.post(f"/api/documents/uploads/{altered_id}/complete").status_code == 200
+            assert claim_document(db, altered_id)[0] == altered_id
+            assert asyncio.run(index_document(db, altered_id, db.get(Document, altered_id).owner_id,
+                                              provider=FakeProvider(), storage=storage)) == 0
+            assert db.get(Document, altered_id).status == "failed"
+            assert db.get(Document, altered_id).error_code == "UploadRejected"
+            assert ("private-test", altered_key) not in fake.objects
+            assert alice.get(f"/api/documents/{altered_id}/download-url").status_code == 409
 
             bad = alice.post("/api/documents/uploads/initiate", json=payload).json()
             bad_id = bad["document"]["id"]
