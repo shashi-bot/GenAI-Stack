@@ -8,6 +8,11 @@ on:
       - frontend/deploy/aws/k8s.yaml
       - deploy/aws/k8s/namespace.yaml
       - .github/workflows/frontend-aws.yml
+  pull_request:
+    paths:
+      - frontend/**
+      - deploy/aws/k8s/namespace.yaml
+      - .github/workflows/frontend-aws.yml
   workflow_dispatch:
 
 permissions:
@@ -33,7 +38,7 @@ jobs:
 
   deploy:
     needs: test
-    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     concurrency:
       group: genai-frontend-deploy
