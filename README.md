@@ -19,7 +19,13 @@ Chat uses an authenticated POST stream of newline-delimited JSON events. Text de
 
 The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size and content type before queuing indexing. The worker downloads the object once, verifies its SHA-256, extracts text from the same temporary file, and promotes the verified object to a private final key. Celery Beat schedules abandoned-upload cleanup after one hour. An AWS S3 bucket and ECR repositories have been created; EKS, RDS, and public routing remain pending.
 
-The API and worker use the AWS SDK credential chain. Their workload role needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on this bucket's object prefix. The bucket must allow browser `POST` from the frontend origin, with the signed form headers (`Content-Type`, `x-amz-*`) in its CORS rules; keep public access blocked. Add a lifecycle rule to remove orphaned objects under the `staging/` prefix after expiry, since a signed form can still be submitted until its five-minute deadline even if the user closes the page. The application does not create or configure the bucket, role, CORS, or lifecycle rule.
+The API and worker use the AWS SDK credential chain. The `GenAiStackPodS3` role grants `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on this bucket's objects. The bucket blocks public access and has a lifecycle rule for temporary `staging/` objects. Browser CORS for the final public origin and the live Pod Identity association are still pending.
+
+## AWS deployment status
+
+The frontend and backend have [separate GitHub Actions workflows](.github/workflows). Pull requests run checks; merges to `main` deploy only while the temporary EKS session is active. Images go to separate ECR repositories, then Kubernetes runs the Next.js frontend, FastAPI API, Celery worker, Beat, and Redis. GitHub Actions assumes a scoped AWS role through OIDC; application secrets come from SSM Parameter Store. See the [AWS session runbook](docs/aws-session-runbook.md) for teardown and restart decisions.
+
+The private S3 bucket, ECR repositories, OIDC provider, IAM roles, and two signing-key parameters are created. **EKS, RDS, the load balancer, and the public HTTPS URL are not deployed yet.** `/genai-stack/GEMINI_API_KEY` must be added as a Standard SecureString in `ap-south-1`; `DATABASE_URL` will be set after RDS exists.
 
 ## Local setup with Docker
 
