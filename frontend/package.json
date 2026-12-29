@@ -4,11 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --test tests/*.test.mjs",
     "lint": "eslint .",
     "format": "prettier --write src",
-    "preview": "vite preview"
+    "preview": "next start"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",
@@ -22,22 +24,19 @@
     "@sentry/react": "^11.29.0",
     "axios": "^1.11.0",
     "lucide-react": "^0.525.0",
+    "next": "16.5.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.7.1",
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
-    "@vitejs/plugin-react": "^4.6.0",
     "eslint": "^9.30.1",
     "eslint-plugin-react-hooks": "^5.2.0",
-    "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^16.3.0",
-    "prettier": "^3.10.3",
-    "vite": "^7.0.4"
+    "prettier": "^3.10.3"
   }
 }

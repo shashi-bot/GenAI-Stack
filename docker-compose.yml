@@ -33,7 +33,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/genai_stack
       CELERY_BROKER_URL: redis://redis:6379/0
-      CORS_ORIGINS_RAW: http://localhost:5173,http://localhost:3000
+      CORS_ORIGINS_RAW: http://localhost:3000
       UPLOAD_DIRECTORY: /app/uploads
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       S3_BUCKET: ${S3_BUCKET:-}
@@ -58,12 +58,12 @@ services:
       retries: 10
 
   frontend:
-    build:
-      context: ./frontend
-      args:
-        VITE_API_URL: http://localhost:8000
+    build: ./frontend
+    environment:
+      BACKEND_API_URL: http://backend:8000
+      BFF_SESSION_KEY: ${BFF_SESSION_KEY:-local-development-bff-session-secret-change-me-before-deploy}
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - backend
 

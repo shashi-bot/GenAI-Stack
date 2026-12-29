@@ -1,23 +1,20 @@
 import axios from "axios";
 
-const baseURL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const baseURL = "";
 const raw = axios.create({ baseURL, withCredentials: true });
 const api = axios.create({ baseURL, withCredentials: true });
-let accessToken = null;
 let refreshPromise = null;
 
-export function setAccessToken(token) {
-  accessToken = token;
+for (const client of [raw, api]) {
+  client.defaults.headers.common["X-Requested-With"] = "XMLHttpRequest";
 }
 
-export function getAccessToken() {
-  return accessToken;
+export function refreshSession() {
+  refreshPromise ||= raw.post("/api/auth/refresh").finally(() => {
+    refreshPromise = null;
+  });
+  return refreshPromise;
 }
-
-api.interceptors.request.use((config) => {
-  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
-  return config;
-});
 
 api.interceptors.response.use(
   (response) => response.data,
@@ -26,21 +23,15 @@ api.interceptors.response.use(
     if (
       error.response?.status !== 401 ||
       request?._retried ||
-      request?.url?.startsWith("/api/auth/")
+      (request?.url?.startsWith("/api/auth/") && request?.url !== "/api/auth/me")
     ) {
       return Promise.reject(error);
     }
     request._retried = true;
     try {
-      refreshPromise ||= raw.post("/api/auth/refresh").finally(() => {
-        refreshPromise = null;
-      });
-      const response = await refreshPromise;
-      setAccessToken(response.data.access_token);
-      request.headers.Authorization = `Bearer ${accessToken}`;
+      await refreshSession();
       return api(request);
     } catch (refreshError) {
-      setAccessToken(null);
       window.dispatchEvent(new Event("genai:session-expired"));
       return Promise.reject(refreshError);
     }

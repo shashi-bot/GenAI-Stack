@@ -46,6 +46,7 @@ Thumbs.db
 # Build outputs
 /frontend/dist/
 /frontend/build/
+/frontend/.next/
 /backend/build/
 
 # Docker
@@ -73,6 +74,9 @@ htmlcov/
 venv/
 env/
 ENV/
+
+# Local interview exercises (not part of the product or remote repository)
+/practice/
 
 # Package files
 *.egg-info/

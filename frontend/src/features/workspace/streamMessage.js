@@ -1,18 +1,17 @@
-import { getAccessToken, raw, setAccessToken } from "../../lib/api";
+import { refreshSession } from "../../lib/api";
 
-const baseURL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const baseURL = "";
 
 export async function streamChatMessage(sessionId, message, onDelta, onDone) {
   const request = () => fetch(`${baseURL}/api/chat/sessions/${sessionId}/messages/stream`, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAccessToken()}` },
+    headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
     body: JSON.stringify({ message }),
   });
   let response = await request();
   if (response.status === 401) {
-    const refreshed = await raw.post("/api/auth/refresh");
-    setAccessToken(refreshed.data.access_token);
+    await refreshSession();
     response = await request();
   }
   if (!response.ok || !response.body) throw new Error("Could not start the answer stream.");

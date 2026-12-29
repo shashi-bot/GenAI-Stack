@@ -1,0 +1,107 @@
+name: Frontend CI and AWS deployment
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - frontend/**
+      - frontend/deploy/aws/k8s.yaml
+      - deploy/aws/k8s/namespace.yaml
+      - .github/workflows/frontend-aws.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Lint and build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
+
+  deploy:
+    needs: test
+    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: genai-frontend-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ap-south-1
+      CLUSTER_NAME: genai-stack
+      PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Assume AWS deployment role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Check temporary EKS session
+        id: cluster
+        run: |
+          if aws eks describe-cluster --name "$CLUSTER_NAME" --query 'cluster.status' --output text 2>/dev/null | grep -qx ACTIVE; then
+            echo 'active=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'active=false' >> "$GITHUB_OUTPUT"
+            echo 'Frontend checks passed; EKS is off, so deployment waits for the next session.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: aws-actions/amazon-ecr-login@v2
+        if: steps.cluster.outputs.active == 'true'
+        id: ecr
+      - name: Build and push frontend image
+        if: steps.cluster.outputs.active == 'true'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          NEXT_PUBLIC_SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
+          NEXT_PUBLIC_OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.NEXT_PUBLIC_OTEL_EXPORTER_OTLP_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          FRONTEND_IMAGE="$REGISTRY/genai-stack-frontend:${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker build \
+            --build-arg "NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN" \
+            --build-arg "NEXT_PUBLIC_OTEL_EXPORTER_OTLP_ENDPOINT=$NEXT_PUBLIC_OTEL_EXPORTER_OTLP_ENDPOINT" \
+            -t "$FRONTEND_IMAGE" frontend
+          docker push "$FRONTEND_IMAGE"
+          echo "FRONTEND_IMAGE=$FRONTEND_IMAGE" >> "$GITHUB_ENV"
+      - uses: azure/setup-kubectl@v5
+        if: steps.cluster.outputs.active == 'true'
+        with:
+          version: v1.36.0
+      - name: Deploy frontend only
+        if: steps.cluster.outputs.active == 'true'
+        run: |
+          set -euo pipefail
+          test -n "$PUBLIC_ORIGIN" || { echo '::error::PUBLIC_ORIGIN is required for an active session'; exit 1; }
+          aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
+          kubectl apply -f deploy/aws/k8s/namespace.yaml
+          secret_file=$(mktemp)
+          trap 'rm -f "$secret_file"' EXIT
+          aws ssm get-parameter --name /genai-stack/BFF_SESSION_KEY \
+            --with-decryption --region "$AWS_REGION" --query Parameter.Value \
+            --output text > "$secret_file"
+          python -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); v=p.read_text().rstrip("\n"); assert len(v) >= 32; p.write_text(v)' "$secret_file"
+          kubectl create secret generic genai-frontend-secrets -n genai-stack \
+            --from-file=BFF_SESSION_KEY="$secret_file" --dry-run=client -o yaml | kubectl apply -f -
+          envsubst '${FRONTEND_IMAGE}' < frontend/deploy/aws/k8s.yaml | kubectl apply -f -
+          kubectl rollout restart deployment/frontend -n genai-stack
+          kubectl rollout status deployment/frontend -n genai-stack --timeout=300s
+          kubectl get service frontend -n genai-stack -o wide
+      - name: Smoke check web app
+        if: steps.cluster.outputs.active == 'true' && env.PUBLIC_ORIGIN != ''
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 10 "$PUBLIC_ORIGIN/"

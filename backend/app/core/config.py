@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     celery_broker_url: str = "redis://localhost:6379/0"
     environment: str = "development"
     log_level: str = "INFO"
-    cors_origins_raw: str = "http://localhost:5173"
+    cors_origins_raw: str = "http://localhost:3000"
     upload_directory: str = "./uploads"
     storage_backend: str = "local"
     s3_bucket: str | None = None

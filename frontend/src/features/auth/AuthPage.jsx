@@ -1,16 +1,22 @@
-import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "./useAuth";
 
 export default function AuthPage({ mode }) {
   const { user, login, register } = useAuth();
-  const navigate = useNavigate();
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  if (user) return <Navigate to="/" replace />;
+  useEffect(() => {
+    if (user) router.replace("/");
+  }, [user, router]);
+  if (user) {
+    return null;
+  }
 
   const submit = async (event) => {
     event.preventDefault();
@@ -19,7 +25,7 @@ export default function AuthPage({ mode }) {
     try {
       if (mode === "register") await register(email, password, fullName);
       else await login(email, password);
-      navigate("/", { replace: true });
+      router.replace("/");
     } catch (failure) {
       setError(
         failure.response?.data?.detail ||
@@ -93,7 +99,7 @@ export default function AuthPage({ mode }) {
         </form>
         <p className="auth-switch">
           {mode === "register" ? "Already have an account?" : "New here?"}{" "}
-          <Link to={mode === "register" ? "/login" : "/register"}>
+          <Link href={mode === "register" ? "/login" : "/register"}>
             {mode === "register" ? "Sign in" : "Create an account"}
           </Link>
         </p>

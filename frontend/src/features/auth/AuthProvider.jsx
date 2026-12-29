@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import api, { raw, setAccessToken } from "../../lib/api";
+import api, { raw } from "../../lib/api";
 import { AuthContext } from "./context";
 
 export function AuthProvider({ children }) {
@@ -10,12 +10,10 @@ export function AuthProvider({ children }) {
     let active = true;
     const restore = async () => {
       try {
-        const response = await raw.post("/api/auth/refresh");
-        setAccessToken(response.data.access_token);
         const profile = await api.get("/api/auth/me");
         if (active) setUser(profile);
       } catch {
-        setAccessToken(null);
+        if (active) setUser(null);
       } finally {
         if (active) setReady(true);
       }
@@ -30,8 +28,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = useCallback(async (email, password) => {
-    const response = await raw.post("/api/auth/login", { email, password });
-    setAccessToken(response.data.access_token);
+    await raw.post("/api/auth/login", { email, password });
     const profile = await api.get("/api/auth/me");
     setUser(profile);
   }, []);
@@ -49,12 +46,8 @@ export function AuthProvider({ children }) {
   );
 
   const logout = useCallback(async () => {
-    try {
-      await raw.post("/api/auth/logout");
-    } finally {
-      setAccessToken(null);
-      setUser(null);
-    }
+    await raw.post("/api/auth/logout");
+    setUser(null);
   }, []);
 
   return (

@@ -2,6 +2,8 @@
 
 **Scope update (2026-12-24):** The user chose a document RAG and chat product in place of the visual workflow builder. [rag-product-plan.md](rag-product-plan.md) is the active product and implementation plan. Workflow-related sections below are retained as historical planning context and no longer define the target application.
 
+**Frontend update (2026-12-29):** The user chose Next.js. Earlier Vite/static frontend instructions below are historical; the active layout and deployment are recorded in [rag-product-plan.md](rag-product-plan.md).
+
 Last reviewed: 2026-12-24
 Working branch: `refactor/architecture-and-storage`
 Status: planning and baseline review; AWS account onboarding next
@@ -10,7 +12,7 @@ This is the living plan for the architecture cleanup. Update the status table an
 
 ## Goal and reference projects
 
-Build one repository with independently deployed frontend and backend applications. Organize the backend by feature, following the useful boundaries in `/Users/shashiranjankumar/backend-api`: model, repository, service, router, and API schema. Organize the frontend around feature modules, shared UI, API client, and providers, drawing from `/Users/shashiranjankumar/toflow/web-app`. Keep Vite/React unless a later decision explicitly calls for Next.js.
+Build one repository with independently deployed frontend and backend applications. Organize the backend by feature, following the useful boundaries in `/Users/shashiranjankumar/backend-api`: model, repository, service, router, and API schema. Organize the frontend around feature modules, shared UI, API client, and providers, drawing from `/Users/shashiranjankumar/toflow/web-app`. The later decision to use Next.js is recorded above.
 
 The applications should be explainable in an interview: each external dependency has an adapter, each persistence change has a migration, and each document or workflow operation enforces user ownership.
 

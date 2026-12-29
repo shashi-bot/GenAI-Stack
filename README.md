@@ -5,7 +5,7 @@ An evidence-first document chat application. Upload PDF, DOCX, or TXT files into
 ## Architecture
 
 ```text
-React/Vite frontend ── authenticated API calls ── FastAPI
+Browser ── Next.js frontend ── server-side /api proxy ── FastAPI
                                             ├── PostgreSQL + pgvector
                                             ├── local upload volume or private S3 bucket
                                             └── Gemini chat + embeddings
@@ -13,11 +13,11 @@ FastAPI ── publishes document IDs ── Redis broker ── Celery workers
 Celery Beat ── schedules recovery and abandoned-upload cleanup
 ```
 
-The API uses a short-lived access token and a revocable refresh session in an HttpOnly cookie. Each document, chat, and retrieval query is scoped to its owner. Alembic creates the schema, including pgvector, when the API container starts. The API publishes Celery tasks to Redis after the document record commits. Celery workers process them separately from API replicas and record `pending`, `processing`, `ready`, or `failed` status in PostgreSQL. Celery Beat runs one scheduler for missed-job recovery and abandoned S3 upload cleanup. Redis carries task messages; PostgreSQL remains the source of truth for document state. No Celery result backend is needed.
+The API uses a short-lived access token and a revocable refresh session. Next.js encrypts the access token into an HttpOnly cookie that browser JavaScript cannot read; its server-side `/api` route decrypts the token and attaches the bearer header when calling FastAPI. The backend refresh cookie is also HttpOnly and rotates on refresh. Each document, chat, and retrieval query is scoped to its owner. Alembic creates the schema, including pgvector, when the API container starts. The API publishes Celery tasks to Redis after the document record commits. Celery workers process them separately from API replicas and record `pending`, `processing`, `ready`, or `failed` status in PostgreSQL. Celery Beat runs one scheduler for missed-job recovery and abandoned S3 upload cleanup. Redis carries task messages; PostgreSQL remains the source of truth for document state. No Celery result backend is needed.
 
 Chat uses an authenticated POST stream of newline-delimited JSON events. Text deltas appear as Gemini generates them; the final event contains the saved message with checked citations. The frontend renders assistant Markdown with `react-markdown` and scrolls inside a fixed-height chat panel.
 
-The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size and content type before queuing indexing. The worker downloads the object once, verifies its SHA-256, extracts text from the same temporary file, and promotes the verified object to a private final key. Celery Beat schedules abandoned-upload cleanup after one hour. No cloud resources have been provisioned by this repository.
+The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size and content type before queuing indexing. The worker downloads the object once, verifies its SHA-256, extracts text from the same temporary file, and promotes the verified object to a private final key. Celery Beat schedules abandoned-upload cleanup after one hour. An AWS S3 bucket and ECR repositories have been created; EKS, RDS, and public routing remain pending.
 
 The API and worker use the AWS SDK credential chain. Their workload role needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on this bucket's object prefix. The bucket must allow browser `POST` from the frontend origin, with the signed form headers (`Content-Type`, `x-amz-*`) in its CORS rules; keep public access blocked. Add a lifecycle rule to remove orphaned objects under the `staging/` prefix after expiry, since a signed form can still be submitted until its five-minute deadline even if the user closes the page. The application does not create or configure the bucket, role, CORS, or lifecycle rule.
 
@@ -25,7 +25,7 @@ The API and worker use the AWS SDK credential chain. Their workload role needs `
 
 1. Copy `.env.example` to `.env` at the repository root. Set a long random `SECRET_KEY` and a `GEMINI_API_KEY` from a project eligible for the Gemini API. Keep `.env` out of Git. Leave `STORAGE_BACKEND=local` for Docker Compose.
 2. Start Docker, then run `docker compose up --build` from the repository root.
-3. Open `http://localhost:5173`. The API is at `http://localhost:8000`, with API docs at `/docs`.
+3. Open `http://localhost:3000`. Next.js forwards `/api/*` to FastAPI. The API also listens directly at `http://localhost:8000`, with API docs at `/docs`.
 
 The frontend can run without a model key, but document indexing will fail until one is configured. Retry a failed document after configuring the key. The Celery worker shares the upload volume and database with the API; Redis is only the task broker. Docker Compose persists Redis data with AOF. Run exactly one Beat instance per environment, and use a protected Redis URL with TLS outside local development.
 
@@ -53,7 +53,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-For a separate frontend and API domain, set `CORS_ORIGINS_RAW` to the exact frontend origin. Cross-site refresh cookies require `COOKIE_SECURE=true` and `COOKIE_SAMESITE=none` over HTTPS; same-site local development uses `lax`. `VITE_API_URL` is a public URL, never a provider key.
+`BACKEND_API_URL` is read by the Next.js server at runtime. For local development, it defaults to `http://localhost:8000`; in Kubernetes it points to the internal backend Service. Set a separate random `BFF_SESSION_KEY` with at least 32 characters for Next.js cookie encryption; changing it invalidates existing access cookies, which can be renewed with the refresh cookie. Browser API requests use the same `/api` origin as the page. Set `COOKIE_SECURE=true` behind HTTPS. The browser never receives the backend URL, model key, or raw backend access token.
 
 ## Evaluation and checks
 
@@ -63,6 +63,7 @@ venv/bin/python -m pytest -q
 venv/bin/python -m app.modules.evaluation.run --dataset evals/support_cases.json --email you@example.com
 cd ../frontend
 npm run lint
+npm test
 npm run build
 ```
 
@@ -80,7 +81,8 @@ Create the evaluation user first. The evaluation command indexes its fixture und
 - `backend/app/integrations/storage.py`: local and private S3 document storage
 - `backend/alembic`: database migrations; `alembic_version` tracks the applied revision
 - `frontend/src/features`: authentication and document chat UI
+- `frontend/src/app`: Next.js pages and the streaming API proxy route
 - `frontend/src/lib`: API client, optional Sentry and OpenTelemetry setup
 - `docs/rag-product-plan.md`: active phases and remaining production work
 
-Optional `SENTRY_DSN` and `OTEL_EXPORTER_OTLP_ENDPOINT` enable API error reporting and OTLP traces. The frontend has corresponding `VITE_` variables; its OTLP collector must allow browser CORS. Request bodies, document contents, and model prompts are excluded from application logs.
+Optional `SENTRY_DSN` and `OTEL_EXPORTER_OTLP_ENDPOINT` enable API error reporting and OTLP traces. The frontend has corresponding `NEXT_PUBLIC_` variables; its OTLP collector must allow browser CORS. Request bodies, document contents, and model prompts are excluded from application logs.

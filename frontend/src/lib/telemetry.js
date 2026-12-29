@@ -2,10 +2,10 @@
 
 import * as Sentry from "@sentry/react";
 
-if (import.meta.env.VITE_SENTRY_DSN) {
+if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
   Sentry.init({
-    dsn: import.meta.env.VITE_SENTRY_DSN,
-    environment: import.meta.env.MODE,
+    dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    environment: process.env.NODE_ENV,
     sendDefaultPii: false,
     tracesSampleRate: 0,
     maxBreadcrumbs: 0,
@@ -17,7 +17,7 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   });
 }
 
-if (import.meta.env.VITE_OTEL_EXPORTER_OTLP_ENDPOINT) {
+if (process.env.NEXT_PUBLIC_OTEL_EXPORTER_OTLP_ENDPOINT) {
   const [api, core, sdk, zone, instrumentation, xhr, exporter, resources] =
     await Promise.all([
       import("@opentelemetry/api"),
@@ -29,7 +29,7 @@ if (import.meta.env.VITE_OTEL_EXPORTER_OTLP_ENDPOINT) {
       import("@opentelemetry/exporter-trace-otlp-http"),
       import("@opentelemetry/resources"),
     ]);
-  const endpoint = import.meta.env.VITE_OTEL_EXPORTER_OTLP_ENDPOINT.replace(
+  const endpoint = process.env.NEXT_PUBLIC_OTEL_EXPORTER_OTLP_ENDPOINT.replace(
     /\/$/,
     "",
   );
@@ -46,9 +46,7 @@ if (import.meta.env.VITE_OTEL_EXPORTER_OTLP_ENDPOINT) {
   api.trace.setGlobalTracerProvider(provider);
   api.context.setGlobalContextManager(new zone.ZoneContextManager().enable());
   api.propagation.setGlobalPropagator(new core.W3CTraceContextPropagator());
-  const apiOrigin = new URL(
-    import.meta.env.VITE_API_URL || "http://localhost:8000",
-  ).origin;
+  const apiOrigin = window.location.origin;
   instrumentation.registerInstrumentations({
     instrumentations: [
       new xhr.XMLHttpRequestInstrumentation({
