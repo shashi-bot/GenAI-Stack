@@ -1,0 +1,16 @@
+{
+  "k": 5,
+  "documents": ["support_guide.txt"],
+  "cases": [
+    {
+      "id": "e42-meaning",
+      "question": "What does error E42 mean?",
+      "gold_quote": "Error code E42 means the cache is full."
+    },
+    {
+      "id": "e17-fix",
+      "question": "How do I fix E17?",
+      "gold_quote": "Add a valid key in the server configuration"
+    }
+  ]
+}

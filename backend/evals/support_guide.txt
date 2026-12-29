@@ -1,0 +1,2 @@
+Error code E42 means the cache is full. To resolve E42, clear old cache entries and restart the service.
+Error code E17 means the API key is missing. Add a valid key in the server configuration and restart the service.

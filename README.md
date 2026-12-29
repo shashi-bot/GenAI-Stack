@@ -1,348 +1,94 @@
-# GENAI-STACK
+# GenAI Stack
 
-A visual, drag-and-drop platform for building intelligent AI workflows that enables users to create sophisticated document processing and chat systems without coding.
-
-##  Overview
-
-This full-stack application empowers users to visually create and interact with intelligent workflows using a drag-and-drop interface. Users can build flows that handle document processing, AI-powered question answering, web search integration, and interactive chat experiences.
-
-##  Application Screenshots
-
-
-### Dashboard - Workflow Management
-![Dashboard](https://github.com/user-attachments/assets/2f1422be-5629-4e75-a7fe-010613ee6c32)
-*Main dashboard showing workflow overview, creation options, and management interface*
-
-### Workflow Builder - Visual Designer
-![Workflow Builder](https://github.com/user-attachments/assets/8854ff45-6c5e-4af7-bf81-a6366c0e97d7)
-
-*Drag-and-drop workflow builder with component library and visual canvas*
-
-### Chat Interface - AI Interaction
-![Chat Interface](https://github.com/user-attachments/assets/ff65f436-b596-4a80-bcf5-de1a3d9adb98)
-*Interactive chat modal for testing workflows and AI conversations*
-
-
-##  Key Features
-
-- **Visual Workflow Builder**: Drag-and-drop interface using React Flow
-- **Intelligent Document Processing**: Upload, extract, and search through PDF documents
-- **Multi-Provider AI Integration**: Support for OpenAI GPT and Google Gemini models
-- **Real-time Chat Interface**: Interactive chat with built workflows
-- **Web Search Integration**: Real-time web search capabilities
-- **Vector Search**: Semantic search through uploaded documents using embeddings
-- **User Authentication**: Secure user registration and login system
-- **Workflow Persistence**: Save and load custom workflows
+An evidence-first document chat application. Upload PDF, DOCX, or TXT files into a private library, select documents for a chat, and ask questions with source references. The frontend and API live in one repository and build independently.
 
 ## Architecture
 
-### Frontend (React + Vite)
-- **Framework**: React 18 with Vite for fast development
-- **UI Components**: Custom components with Tailwind CSS
-- **Workflow Visualization**: React Flow for drag-and-drop workflow building
-- **State Management**: React hooks and context for state management
-- **Authentication**: JWT-based authentication with protected routes
-
-### Backend (FastAPI)
-- **Framework**: FastAPI for high-performance API development
-- **Database**: PostgreSQL with Alembic for migrations
-- **Authentication**: OAuth2 with JWT tokens
-- **Document Processing**: PyMuPDF for PDF text extraction
-- **Vector Store**: ChromaDB for embedding storage and semantic search
-- **AI Integration**: OpenAI and Google Gemini API integrations
-- **Containerization**: Docker and Docker Compose for development
-
-##  Tech Stack
-
-| Component | Technology |
-|-----------|------------|
-| Frontend | React 18, Vite, Tailwind CSS, React Flow |
-| Backend | FastAPI, Python 3.11+ |
-| Database | PostgreSQL |
-| Vector Store | ChromaDB |
-| Authentication | JWT, OAuth2 |
-| AI Models | OpenAI GPT, Google Gemini |
-| Embeddings | OpenAI Embeddings, Gemini Embeddings |
-| Web Search | SerpAPI, Brave Search |
-| Document Processing | PyMuPDF |
-| Containerization | Docker, Docker Compose |
-| Database Migrations | Alembic |
-
-##  Quick Start
-
-### Prerequisites
-
-- Node.js 16+ and npm/yarn
-- Python 3.11+
-- Docker and Docker Compose
-- PostgreSQL (or use Docker)
-
-### Environment Setup
-
-1. **Clone the repository**
-```bash
-git clone <repository-url>
-cd GenAI-Stack
+```text
+Browser ── Next.js frontend ── server-side /api proxy ── FastAPI
+                                            ├── PostgreSQL + pgvector
+                                            ├── local upload volume or private S3 bucket
+                                            └── Gemini chat + embeddings
+FastAPI ── publishes document IDs ── Redis broker ── Celery workers
+Celery Beat ── schedules recovery and abandoned-upload cleanup
 ```
 
-2. **Backend Setup**
+The API uses a short-lived access token and a revocable refresh session. Next.js encrypts the access token into an HttpOnly cookie that browser JavaScript cannot read; its server-side `/api` route decrypts the token and attaches the bearer header when calling FastAPI. The backend refresh cookie is also HttpOnly and rotates on refresh. Each document, chat, and retrieval query is scoped to its owner. Alembic creates the schema, including pgvector, when the API container starts. The API publishes Celery tasks to Redis after the document record commits. Celery workers process them separately from API replicas and record `pending`, `processing`, `ready`, or `failed` status in PostgreSQL. Celery Beat runs one scheduler for missed-job recovery and abandoned S3 upload cleanup. Redis carries task messages; PostgreSQL remains the source of truth for document state. No Celery result backend is needed.
+
+Chat uses an authenticated POST stream of newline-delimited JSON events. Text deltas appear as Gemini generates them; the final event contains the saved message with checked citations. The frontend renders assistant Markdown with `react-markdown` and scrolls inside a fixed-height chat panel.
+
+The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size and content type before queuing indexing. The worker downloads the object once, verifies its SHA-256, extracts text from the same temporary file, and promotes the verified object to a private final key. Celery Beat schedules abandoned-upload cleanup after one hour. An AWS S3 bucket, ECR repositories, and EKS cluster have been created; RDS is creating and public routing remains pending.
+
+The API and worker use the AWS SDK credential chain. The `GenAiStackPodS3` role grants `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on this bucket's objects. The bucket blocks public access and has a lifecycle rule for temporary `staging/` objects. The Pod Identity association is ready; browser CORS for the final public origin remains pending.
+
+## AWS deployment status
+
+The frontend and backend have [separate GitHub Actions workflows](.github/workflows). Pull requests run checks; merges to `main` deploy only while the temporary EKS session is active. Images go to separate ECR repositories, then Kubernetes runs the Next.js frontend, FastAPI API, Celery worker, Beat, and Redis. GitHub Actions assumes a scoped AWS role through OIDC; application secrets come from SSM Parameter Store. See the [AWS session runbook](docs/aws-session-runbook.md) for teardown and restart decisions.
+
+The private S3 bucket, ECR repositories, OIDC provider, IAM roles, and three app parameters are created. **The EKS cluster and its Free Tier eligible worker are running; RDS is creating, and the load balancer and public HTTPS URL are pending.** The app pods have not been deployed yet. The backend workflow builds its database URL from the RDS-managed secret during deployment, so no database password is committed to Git.
+
+## Local setup with Docker
+
+1. Copy `.env.example` to `.env` at the repository root. Set a long random `SECRET_KEY`, a private `LOCAL_POSTGRES_PASSWORD`, and a `GEMINI_API_KEY` from a project eligible for the Gemini API. Keep `.env` out of Git. Leave `STORAGE_BACKEND=local` for Docker Compose.
+2. Start Docker, then run `docker compose up --build` from the repository root.
+3. Open `http://localhost:3000`. Next.js forwards `/api/*` to FastAPI. The API also listens directly at `http://localhost:8000`, with API docs at `/docs`.
+
+The frontend can run without a model key, but document indexing will fail until one is configured. Retry a failed document after configuring the key. The Celery worker shares the upload volume and database with the API; Redis is only the task broker. Docker Compose persists Redis data with AOF. Run exactly one Beat instance per environment, and use a protected Redis URL with TLS outside local development.
+
+## Run each app separately
+
+Backend, with PostgreSQL/pgvector and Redis already available:
+
 ```bash
 cd backend
-cp .env.example .env
-# Edit .env with your  configuration
-docker-compose up -d  # Start PostgreSQL and ChromaDB
-pip install -r requirements.txt
-alembic upgrade head  # Run database migrations
-uvicorn main:app --reload  # Start backend server
+python3.11 -m venv venv
+venv/bin/pip install -r requirements-dev.txt
+cp .env.example .env  # set DATABASE_URL, CELERY_BROKER_URL, SECRET_KEY, and GEMINI_API_KEY
+venv/bin/alembic upgrade head
+venv/bin/uvicorn app.main:app --reload
+# in another terminal: venv/bin/celery -A app.workers.celery_app:celery_app worker --loglevel=info
+# in a third terminal: venv/bin/celery -A app.workers.celery_app:celery_app beat --loglevel=info
 ```
 
-3. **Frontend Setup**
+Frontend:
+
 ```bash
 cd frontend
-npm install
+npm ci
 cp .env.example .env.local
-# Edit .env.local with your configuration
-npm run dev  # Start development server
+npm run dev
 ```
 
-### Environment Variables
+`BACKEND_API_URL` is read by the Next.js server at runtime. For local development, it defaults to `http://localhost:8000`; in Kubernetes it points to the internal backend Service. Set a separate random `BFF_SESSION_KEY` with at least 32 characters for Next.js cookie encryption; changing it invalidates existing access cookies, which can be renewed with the refresh cookie. Browser API requests use the same `/api` origin as the page. Set `COOKIE_SECURE=true` behind HTTPS. The browser never receives the backend URL, model key, or raw backend access token.
 
-#### Backend (.env)
-```env
-DATABASE_URL=postgresql://user:password@localhost:5432/workflow_db
-SECRET_KEY=your-secret-key-here
-```
+## Evaluation and checks
 
-#### Frontend (.env.local)
-```env
-VITE_API_BASE_URL=http://localhost:8000
-VITE_APP_NAME=GenAI Stack Builder
-```
-
-##  Core Components
-
-### 1. User Query Component
-- **Purpose**: Entry point for user queries
-- **Features**: 
-  - Query input with history
-  - Saved queries functionality
-  - Common query templates
-  - Real-time character and word count
-- **Connections**: Outputs to Knowledge Base or LLM Engine
-
-### 2. Knowledge Base Component
-- **Purpose**: Document upload and semantic search
-- **Features**:
-  - PDF document upload and processing
-  - Text extraction using PyMuPDF
-  - Embedding generation and storage
-  - Semantic search with similarity scoring
-  - Document management interface
-- **Connections**: Receives from User Query, outputs to LLM Engine
-
-### 3. LLM Engine Component
-- **Purpose**: AI-powered text generation and reasoning
-- **Features**:
-  - Multi-provider support (OpenAI, Gemini)
-  - Custom prompt templates
-  - Web search integration
-  - Context-aware responses
-  - Configurable model parameters
-- **Connections**: Receives from User Query/Knowledge Base, outputs to Output
-
-### 4. Web Search Component
-- **Purpose**: Real-time web information retrieval
-- **Features**:
-  - SerpAPI and Brave Search integration
-  - Configurable search parameters
-  - Result filtering and ranking
-  - Search history and caching
-- **Connections**: Can connect to LLM Engine for enhanced responses
-
-### 5. Output Component
-- **Purpose**: Display workflow results and enable testing
-- **Features**:
-  - Real-time workflow execution
-  - Quick chat functionality
-  - Output formatting and export
-  - Execution history and logs
-  - Copy and download capabilities
-- **Connections**: Receives from LLM Engine (terminal component)
-
-##  Workflow Execution Flow
-
-```
-User Query → [Knowledge Base] → LLM Engine → Output
-              ↑                    ↑
-         [Web Search] ←──────────────┘
-```
-
-1. **User Input**: Query enters through User Query component
-2. **Document Processing** (Optional): Knowledge Base retrieves relevant context
-3. **Web Search** (Optional): Web Search component gathers real-time information
-4. **AI Processing**: LLM Engine processes query with context and generates response
-5. **Output Display**: Results shown in Output component with chat interface
-
-## Project Structure
-
-```
-GenAI-Stack/
-├── frontend/                           # React frontend application
-│   ├── src/
-│   │   ├── components/                 # React components
-│   │   │   ├── pages/                  # Page components
-│   │   │   ├── nodes/                  # Workflow node components
-│   │   │   ├── modals/                 # Modal components
-│   │   │   └── layout/                 # Layout components
-│   │   ├── hooks/                      # Custom React hooks
-│   │   ├── services/                   # API/service layer
-│   │   ├── styles/                     # CSS and styling
-│   │   └── App.jsx                     # Root React component
-│   ├── public/                         # Static assets (favicon, index.html, etc.)
-│   ├── package.json
-│   └── vite.config.js
-
-├── backend/                            # FastAPI backend application
-│   ├── main.py                         # Entry point FastAPI app
-│   ├── config.py                       # Configuration/settings
-│   ├── database.py                     # DB connection logic
-│   ├── models.py                       # SQLAlchemy models
-│   ├── schemas.py                      # Pydantic schemas
-│   ├── routers/                        # FastAPI route handlers
-│   ├── services/                       # Business logic layer
-│   ├── alembic/                        # Database migrations
-│   ├── requirements.txt                # Python dependencies
-│   ├── Dockerfile                      # Container config for backend
-│   ├── docker-compose.yml             # Compose file for full-stack app                       
-├── README.md                           # Root README for the entire GenAI-Stack
-└── .gitignore                          # Git ignored files
-
-```
-
-##  Authentication & Security
-
-- **JWT-based Authentication**: Secure token-based user authentication
-- **Protected Routes**: Frontend route protection for authenticated users
-- **API Security**: All workflow operations require valid authentication
-- **Input Validation**: Comprehensive request validation using Pydantic
-- **CORS Configuration**: Proper cross-origin resource sharing setup
-
-##  API Endpoints
-
-### Authentication
-- `POST /api/auth/register` - User registration
-- `POST /api/auth/login` - User login
-- `GET /api/auth/me` - Get user profile
-
-### Workflows
-- `GET /api/workflows/` - List user workflows
-- `POST /api/workflows/` - Create new workflow
-- `GET /api/workflows/{id}` - Get specific workflow
-- `PUT /api/workflows/{id}` - Update workflow
-- `DELETE /api/workflows/{id}` - Delete workflow
-- `POST /api/workflows/{id}/execute` - Execute workflow
-- `POST /api/workflows/{id}/validate` - Validate workflow
-
-### Documents
-- `POST /api/documents/upload` - Upload document
-- `GET /api/documents/` - List documents
-- `GET /api/documents/{id}` - Get document details
-- `DELETE /api/documents/{id}` - Delete document
-
-### Chat
-- `POST /api/chat/sessions` - Create chat session
-- `GET /api/chat/sessions` - List chat sessions
-- `POST /api/chat/sessions/{id}/messages` - Send message
-- `GET /api/chat/sessions/{id}/messages` - Get chat history
-- `POST /api/chat/quick-chat` - Quick chat without session
-
-### Embeddings
-- `POST /api/embeddings/search` - Search embeddings
-- `POST /api/embeddings/documents/{id}/generate` - Generate embeddings
-- `GET /api/embeddings/stats` - Get embedding statistics
-
-##  Development
-
-### Running Tests
 ```bash
-# Backend tests
 cd backend
-pytest
-
-# Frontend tests
-cd frontend
+venv/bin/python -m pytest -q
+venv/bin/python -m app.modules.evaluation.run --dataset evals/support_cases.json --email you@example.com
+cd ../frontend
+npm run lint
 npm test
-```
-
-### Database Migrations
-```bash
-cd backend
-alembic revision --autogenerate -m "Description of changes"
-alembic upgrade head
-```
-
-### Docker Development
-```bash
-# Start all services
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-
-# Stop services
-docker-compose down
-```
-
-##  Deployment
-
-### Production Build
-```bash
-# Frontend
-cd frontend
 npm run build
-
-# Backend
-cd backend
-docker build -t workflow-backend .
 ```
 
+Create the evaluation user first. The evaluation command indexes its fixture under that user, calls the configured embedding model, and reports Recall@k and MRR with per-case ranks. The bundled two-case fixture is a smoke example, **not a resume benchmark**. Add a larger, reviewed, held-out dataset and measure answer correctness, citation support, latency, and cost before claiming improvements.
 
-##  Contributing
+## Project layout
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+- `backend/app/modules/auth`: users, revocable sessions, protected routes
+- `backend/app/modules/documents`: upload metadata, owner-scoped lifecycle, text extraction
+- `backend/app/modules/ingestion`: indexing, Celery dispatch, and recovery logic
+- `backend/app/workers`: Celery app, index task, and periodic maintenance tasks
+- `backend/app/modules/retrieval`: pgvector search and owner/document filters
+- `backend/app/modules/chat`: chats, selected documents, messages, grounded answers
+- `backend/app/modules/evaluation`: retrieval metrics and runner
+- `backend/app/integrations/storage.py`: local and private S3 document storage
+- `backend/alembic`: database migrations; `alembic_version` tracks the applied revision
+- `frontend/src/features`: authentication and document chat UI
+- `frontend/src/app`: Next.js pages and the streaming API proxy route
+- `frontend/src/lib`: API client, optional Sentry and OpenTelemetry setup
+- `docs/rag-product-plan.md`: active phases and remaining production work
 
-
-
-##  Troubleshooting
-
-### Common Issues
-
-**Frontend won't start**
-- Check Node.js version (16+ required)
-- Clear node_modules and reinstall: `rm -rf node_modules && npm install`
-- Verify environment variables in `.env.local`
-
-**Backend connection errors**
-- Ensure PostgreSQL is running
-- Check database connection string in `.env`
-- Run database migrations: `alembic upgrade head`
-
-**Document upload fails**
-- Check file permissions in upload directory
-- Verify PyMuPDF installation
-- Check file size limits in configuration
-
-**Embeddings not working**
-- Verify ChromaDB is running on correct port
-- Check OpenAI API key configuration
-- Ensure documents are properly processed
-
-##  License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-
+Optional `SENTRY_DSN` and `OTEL_EXPORTER_OTLP_ENDPOINT` enable API error reporting and OTLP traces. The frontend has corresponding `NEXT_PUBLIC_` variables; its OTLP collector must allow browser CORS. Request bodies, document contents, and model prompts are excluded from application logs.
