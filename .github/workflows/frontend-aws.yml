@@ -92,9 +92,7 @@ jobs:
         if: steps.cluster.outputs.active == 'true'
         run: |
           set -euo pipefail
-          test -n "$PUBLIC_ORIGIN" || { echo '::error::PUBLIC_ORIGIN is required for an active session'; exit 1; }
           aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
-          kubectl apply -f deploy/aws/k8s/namespace.yaml
           secret_file=$(mktemp)
           trap 'rm -f "$secret_file"' EXIT
           aws ssm get-parameter --name /genai-stack/BFF_SESSION_KEY \

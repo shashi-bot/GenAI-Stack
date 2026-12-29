@@ -37,7 +37,7 @@ jobs:
 
   deploy:
     needs: test
-    if: ${{ github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE_ARN != '' }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE_ARN != '' && vars.PUBLIC_ORIGIN != '' }}
     runs-on: ubuntu-latest
     concurrency:
       group: genai-backend-deploy
@@ -91,16 +91,22 @@ jobs:
           set -euo pipefail
           test -n "$PUBLIC_ORIGIN" || { echo '::error::PUBLIC_ORIGIN is required for an active session'; exit 1; }
           aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
-          kubectl apply -f deploy/aws/k8s/namespace.yaml
 
           umask 077
           parameters_file=$(mktemp)
+          database_file=$(mktemp)
+          database_secret_file=$(mktemp)
           secret_file=$(mktemp)
-          trap 'rm -f "$parameters_file" "$secret_file"' EXIT
+          trap 'rm -f "$parameters_file" "$database_file" "$database_secret_file" "$secret_file"' EXIT
           aws ssm get-parameters \
-            --names /genai-stack/DATABASE_URL /genai-stack/SECRET_KEY /genai-stack/GEMINI_API_KEY \
+            --names /genai-stack/SECRET_KEY /genai-stack/GEMINI_API_KEY \
             --with-decryption --region "$AWS_REGION" --output json > "$parameters_file"
-          python backend/deploy/aws/ssm_to_k8s_secret.py "$parameters_file" "$secret_file"
+          aws rds describe-db-instances --db-instance-identifier genai-stack-db \
+            --region "$AWS_REGION" --output json > "$database_file"
+          secret_arn=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["DBInstances"][0]["MasterUserSecret"]["SecretArn"])' "$database_file")
+          aws secretsmanager get-secret-value --secret-id "$secret_arn" \
+            --region "$AWS_REGION" --output json > "$database_secret_file"
+          python backend/deploy/aws/ssm_to_k8s_secret.py "$parameters_file" "$database_file" "$database_secret_file" "$secret_file"
           kubectl apply -f "$secret_file"
 
           export S3_BUCKET="genai-stack-documents-${AWS_ACCOUNT_ID}-${AWS_REGION}"

@@ -1,6 +1,6 @@
-# AWS session runbook (planned, not deployed)
+# AWS session runbook
 
-Decision recorded: 2026-12-25; updated 2026-12-29. Durable storage, ECR repositories, SSM signing keys, and IAM foundations exist. EKS, RDS, load balancing, and the public HTTPS route have not been deployed. Selected Region: `ap-south-1`. Keep the AWS project on its `FREE`/`ACTIVE` plan; check `GetAccountPlanState` before and after each deployment session. Do not activate Paid or advanced features.
+Decision recorded: 2026-12-25; updated 2026-12-29. Durable storage, ECR repositories, SSM signing keys, IAM foundations, and the EKS cluster exist. RDS is being created. The frontend load balancer and public HTTPS route are pending. Selected Region: `ap-south-1`. Keep the AWS project on its `FREE`/`ACTIVE` plan; check `GetAccountPlanState` before and after each AWS change. Do not activate Paid or advanced features.
 
 ## Current resource inventory
 
@@ -8,12 +8,18 @@ Decision recorded: 2026-12-25; updated 2026-12-29. Durable storage, ECR reposito
 | --- | --- |
 | S3 | Private bucket `genai-stack-documents-094448887708-ap-south-1`, with public access blocked, SSE-S3, versioning, and temporary upload cleanup |
 | ECR | `genai-stack-backend` and `genai-stack-frontend` repositories |
-| SSM Standard SecureString | `/genai-stack/SECRET_KEY` and `/genai-stack/BFF_SESSION_KEY` exist; `/genai-stack/GEMINI_API_KEY` and `/genai-stack/DATABASE_URL` are still required |
-| IAM | GitHub OIDC provider; `GenAiStackGitHubDeploy`, `GenAiStackPodS3`, `GenAiStackEksCluster`, and `GenAiStackEksNode` roles |
+| SSM Standard SecureString | `/genai-stack/SECRET_KEY`, `/genai-stack/BFF_SESSION_KEY`, and `/genai-stack/GEMINI_API_KEY` exist. The database URL is assembled during deployment from RDS metadata and its AWS-managed secret. |
+| IAM | GitHub OIDC provider; `GenAiStackGitHubDeploy`, `GenAiStackPodS3`, `GenAiStackEksCluster`, `GenAiStackEksNode`, and `GenAiStackLoadBalancerController` roles |
 | GitHub | `AWS_DEPLOY_ROLE_ARN` repository variable points to the deployment role; separate frontend/backend workflows are prepared on the working branch |
-| Hourly session resources | No EKS cluster, EC2 node, RDS instance, or load balancer created yet |
+| Hourly session resources | EKS cluster `genai-stack` (Kubernetes 1.36, Standard support) and managed node group `genai-stack-nodes-free` with one `c7i-flex.large` are active. RDS instance `genai-stack-db` is creating. The frontend load balancer is pending. |
+| Kubernetes access | Namespace `genai-stack` exists. `GenAiStackGitHubDeploy` has `AmazonEKSAdminPolicy` scoped to this namespace, and no cluster-wide access policy. The application and load balancer controller have separate EKS Pod Identity associations. The Pod Identity Agent add-on and AWS Load Balancer Controller are running. |
+| Database network | Two private subnets (`172.31.48.0/24` in `ap-south-1a`, `172.31.49.0/24` in `ap-south-1b`) form DB subnet group `genai-stack-db-private`. Security group `genai-stack-rds` allows PostgreSQL port 5432 only from the EKS cluster security group. The RDS instance is Single-AZ and not publicly accessible. |
 
-IAM Access Analyzer validated the custom deployment and pod policies and their trust policies before attachment. The cluster and node roles use AWS managed EKS policies. The node role carries the VPC CNI policy for the first small session; a separate CNI role would narrow permissions further. The GitHub role still needs an EKS access entry after cluster creation, and `genai-app` needs a Pod Identity association with `GenAiStackPodS3`. The AWS Load Balancer Controller needs installation and its own IAM role before the annotated frontend LoadBalancer Service can create an NLB.
+IAM Access Analyzer validated the custom deployment and pod policies and their trust policies before attachment. The cluster and node roles use AWS managed EKS policies. The node role carries the VPC CNI policy for the first small session; a separate CNI role would narrow permissions further. The AWS Load Balancer Controller was installed with Helm chart `3.8.0`, one replica, and an EKS Pod Identity association; it will create the NLB when the frontend Service is deployed. The three public subnets have `kubernetes.io/role/elb=1` and `kubernetes.io/cluster/genai-stack=shared` tags for discovery. The node group has minimum, desired, and maximum size one. Kubernetes namespace creation is a one-time cluster preparation step; deployment workflows apply only namespaced resources. AWS rejected `t3.medium` because it is not eligible on this account's Free plan, so that failed group was removed and replaced with `c7i-flex.large`, which EC2 reports as eligible in all three selected availability zones. Eligible EC2 usage still consumes the account's credits.
+
+The database is PostgreSQL 18.7 on one `db.t4g.micro`, 20 GiB gp3 encrypted storage, Single-AZ, with no public endpoint. RDS generates and stores its master password in AWS Secrets Manager. The backend workflow fetches the endpoint and managed secret at deploy time and writes `DATABASE_URL` directly to a namespaced Kubernetes Secret without printing the password. Single-AZ, one-day automated backup retention, and no Performance Insights or customer-managed KMS key reflect this short-lived Free plan session. Take and verify a manual snapshot before deleting RDS. The GitHub role's RDS read and secret read additions passed IAM Access Analyzer validation with zero findings.
+
+The local `~/.kube/config` has context `genai-stack` and runs `aws eks get-token` with profile `aws-project`. It contains no static AWS key. Use `kubectl get nodes` for worker readiness, `kubectl get pods -n kube-system` for cluster components, and `kubectl get pods -n genai-stack` for application pods. The latter remains empty until the app deploys. After cluster recreation, regenerate this kubeconfig for the new cluster endpoint and CA.
 
 ## Decisions and boundaries
 
