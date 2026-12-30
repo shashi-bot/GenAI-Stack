@@ -1,6 +1,15 @@
 # GenAI Stack
 
-An evidence-first document chat application. Upload PDF, DOCX, or TXT files into a private library, select documents for a chat, and ask questions with source references. The frontend and API live in one repository and build independently.
+A document chat application built with Next.js, FastAPI, PostgreSQL, pgvector, Celery, and Gemini. Upload PDF, DOCX, or TXT files, select documents for a chat, and ask questions with source references.
+
+## Features
+
+- Owner-scoped document libraries and conversations.
+- Background document extraction and indexing with Celery and Redis.
+- PostgreSQL storage for chat history and document metadata, with pgvector for embeddings and retrieval.
+- Streaming Markdown answers with source references.
+- Local file storage for development and presigned S3 uploads for deployment.
+- Backend service tests and a small retrieval evaluation example.
 
 ## Architecture
 
@@ -13,19 +22,13 @@ FastAPI ── publishes document IDs ── Redis broker ── Celery workers
 Celery Beat ── schedules recovery and abandoned-upload cleanup
 ```
 
-The API uses a short-lived access token and a revocable refresh session. Next.js encrypts the access token into an HttpOnly cookie that browser JavaScript cannot read; its server-side `/api` route decrypts the token and attaches the bearer header when calling FastAPI. The backend refresh cookie is also HttpOnly and rotates on refresh. Each document, chat, and retrieval query is scoped to its owner. Alembic creates the schema, including pgvector, when the API container starts. The API publishes Celery tasks to Redis after the document record commits. Celery workers process them separately from API replicas and record `pending`, `processing`, `ready`, or `failed` status in PostgreSQL. Celery Beat runs one scheduler for missed-job recovery and abandoned S3 upload cleanup. Redis carries task messages; PostgreSQL remains the source of truth for document state. No Celery result backend is needed.
+Next.js keeps the backend access token in an encrypted HttpOnly cookie and forwards authenticated requests through its server-side `/api` route. FastAPI owns revocable refresh sessions and scopes documents, chats, and retrieval to the signed-in user. Alembic manages the PostgreSQL schema.
 
-Chat uses an authenticated POST stream of newline-delimited JSON events. Text deltas appear as Gemini generates them; the final event contains the saved message with checked citations. The frontend renders assistant Markdown with `react-markdown` and scrolls inside a fixed-height chat panel.
+The API queues indexing after saving a document record. Celery workers extract text, generate embeddings, and update the document state in PostgreSQL. Chat retrieves relevant chunks and streams Gemini's answer to the frontend, which renders Markdown and source references.
 
-The local setup stores uploads in a Docker volume shared with the worker. For hosts that do not share a volume, set `STORAGE_BACKEND=s3` and `S3_BUCKET` to an existing private bucket in `ap-south-1`. In S3 mode, the API returns a five-minute presigned POST; the browser uploads to a temporary key, then calls the completion endpoint. The API checks size and content type before queuing indexing. The worker downloads the object once, verifies its SHA-256, extracts text from the same temporary file, and promotes the verified object to a private final key. Celery Beat schedules abandoned-upload cleanup after one hour. An AWS S3 bucket, ECR repositories, and EKS cluster have been created; RDS is creating and public routing remains pending.
+The local setup stores uploads in a Docker volume shared with the worker. With S3 storage, the browser uploads through a presigned POST. The worker verifies the file before indexing it; Celery Beat schedules recovery and temporary-upload cleanup.
 
-The API and worker use the AWS SDK credential chain. The `GenAiStackPodS3` role grants `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on this bucket's objects. The bucket blocks public access and has a lifecycle rule for temporary `staging/` objects. The Pod Identity association is ready; browser CORS for the final public origin remains pending.
-
-## AWS deployment status
-
-The frontend and backend have [separate GitHub Actions workflows](.github/workflows). Pull requests run checks; merges to `main` deploy only while the temporary EKS session is active. Images go to separate ECR repositories, then Kubernetes runs the Next.js frontend, FastAPI API, Celery worker, Beat, and Redis. GitHub Actions assumes a scoped AWS role through OIDC; application secrets come from SSM Parameter Store. See the [AWS session runbook](docs/aws-session-runbook.md) for teardown and restart decisions.
-
-The private S3 bucket, ECR repositories, OIDC provider, IAM roles, and three app parameters are created. **The EKS cluster and its Free Tier eligible worker are running; RDS is creating, and the load balancer and public HTTPS URL are pending.** The app pods have not been deployed yet. The backend workflow builds its database URL from the RDS-managed secret during deployment, so no database password is committed to Git.
+The API and worker use the AWS SDK credential chain when S3 storage is enabled. Keep the bucket private and grant only the object permissions the workloads need.
 
 ## Local setup with Docker
 
@@ -33,7 +36,13 @@ The private S3 bucket, ECR repositories, OIDC provider, IAM roles, and three app
 2. Start Docker, then run `docker compose up --build` from the repository root.
 3. Open `http://localhost:3000`. Next.js forwards `/api/*` to FastAPI. The API also listens directly at `http://localhost:8000`, with API docs at `/docs`.
 
-The frontend can run without a model key, but document indexing will fail until one is configured. Retry a failed document after configuring the key. The Celery worker shares the upload volume and database with the API; Redis is only the task broker. Docker Compose persists Redis data with AOF. Run exactly one Beat instance per environment, and use a protected Redis URL with TLS outside local development.
+The frontend can run without a model key, but document indexing and answers require one. Docker Compose starts PostgreSQL with pgvector, Redis, the API, frontend, Celery worker, and one Beat scheduler.
+
+## Deployment
+
+The frontend and backend have [separate GitHub Actions workflows](.github/workflows). Pull requests run checks. During an active EKS session, deployment builds separate ECR images and updates the Next.js, FastAPI, Celery, and Redis workloads. GitHub Actions assumes an AWS role through OIDC; application secrets come from SSM Parameter Store.
+
+See the [AWS session runbook](docs/aws-session-runbook.md) for infrastructure setup, session status, data retention, and teardown.
 
 ## Run each app separately
 
