@@ -1,33 +1,16 @@
 FROM python:3.11-slim
 
-# Set working directory
 WORKDIR /app
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    gcc \
-    g++ \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy requirements first to leverage Docker cache
-COPY requirements.txt .
-
-# Install Python dependencies
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini ./
+COPY scripts ./scripts
+RUN chmod +x ./scripts/start.sh
+RUN groupadd --gid 10001 app && useradd --uid 10001 --gid 10001 --no-create-home app \
+    && mkdir -p /app/uploads && chown app:app /app/uploads
 
-# Copy application code
-COPY . .
-
-# Create necessary directories
-RUN mkdir -p uploads chroma_db
-
-# Expose port
+USER app
 EXPOSE 8000
-
-# # Health check
-# HEALTHCHECK --interval=30s --timeout=30s --start-period=5s --retries=3 \
-#   CMD curl -f http://localhost:8000/health || exit 1
-
-# Run the application
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["./scripts/start.sh"]
