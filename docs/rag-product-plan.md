@@ -58,7 +58,7 @@ frontend/src/
 
 ## AWS deployment learning track (2026-12-25)
 
-The [AWS session runbook](aws-session-runbook.md) is the source of truth for the temporary deployment, teardown, data retention, and restart sequence. EKS, RDS, and application pods are running; public routing awaits AWS account verification for CloudFront.
+The [AWS session runbook](aws-session-runbook.md) is the source of truth for the temporary deployment, teardown, data retention, and restart sequence. EKS, RDS, application pods, and the frontend Network Load Balancer are running; public HTTPS routing awaits AWS account verification for CloudFront.
 
 The selected AWS Region is `ap-south-1`. The project was checked through `GetAccountPlanState` and was `FREE`/`ACTIVE` with USD 120 remaining credits. Recheck the plan immediately before and after any cloud mutation. The user chose **temporary EKS sessions**, normally running for 2–3 days and then fully torn down until the next session. Scale-to-zero worker nodes alone does not stop the EKS control-plane charge; delete the cluster and its associated load balancer to stop those hourly charges. Service availability on the Free plan does not imply zero usage cost.
 
@@ -66,7 +66,7 @@ The selected AWS Region is `ap-south-1`. The project was checked through `GetAcc
 | --- | --- | --- | --- |
 | 1. Inventory and cost boundary | Free plan status, credits, selected Region, existing resources | Avoid a paid-plan transition and choose a sustainable footprint | Complete: plan checked before and after AWS changes; one worker EC2 instance is running |
 | 2. Runtime design | EKS, pods, deployments, services, ingress, teardown | API, Celery worker, and Beat run as separate Kubernetes workloads; frontend remains a separate build/deployment | EKS cluster, single worker, frontend, backend, Celery worker, Beat, and Redis are active; HTTPS endpoint pending |
-| 3. Identity and network | Pod identity, security groups, load balancer, CloudFront | Workloads get short-lived AWS credentials and the browser uses an AWS-provided HTTPS URL | GitHub OIDC, namespace-scoped deployment access, Pod Identity, and private DB network ready; ELB and CloudFront are listed for the Free plan but creation is restricted on this account pending AWS review |
+| 3. Identity and network | Pod identity, security groups, load balancer, CloudFront | Workloads get short-lived AWS credentials and the browser uses an AWS-provided HTTPS URL | GitHub OIDC, namespace-scoped deployment access, Pod Identity, private DB network, and a healthy frontend load balancer are ready; CloudFront creation still requires AWS account verification |
 | 4. Durable uploads | Private S3 bucket, CORS, presigned POST, lifecycle | Browser uploads directly; API and worker access via scoped pod permissions | Bucket, encryption, public block, lifecycle, and scoped pod role created; browser CORS and live S3 check pending |
 | 5. Database and data retention | RDS PostgreSQL/pgvector, snapshots, restore, Redis | Restore RDS from a retained snapshot for each session; delete the DB instance after a verified final snapshot; treat Redis as disposable | Single-AZ RDS PostgreSQL 18.7 available; Alembic revision and pgvector extension verified; snapshot restore still untested |
 | 6. Separate frontend | Next.js server, HTTPS, browser origin | Frontend deploys separately; server proxies same-origin `/api` to the private backend Service | Next.js migration built locally; cloud deployment pending |
