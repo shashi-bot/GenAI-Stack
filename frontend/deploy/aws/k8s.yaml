@@ -34,11 +34,7 @@ kind: Service
 metadata:
   name: frontend
   namespace: genai-stack
-  annotations:
-    service.beta.kubernetes.io/aws-load-balancer-type: external
-    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
-    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
 spec:
-  type: LoadBalancer
+  type: NodePort
   selector: {app: frontend}
-  ports: [{port: 80, targetPort: 3000, protocol: TCP}]
+  ports: [{port: 80, targetPort: 3000, protocol: TCP, nodePort: 31354}]
